@@ -133,56 +133,52 @@ environment again in each new terminal with `source env/bin/activate`.
 The CircuitPython I2S packages previously listed are not needed for this ALSA
 recording workflow.
 
-## 5. Transcribe the test recording offline
+## 5. Install local Whisper
 
-This example uses Vosk and SoX. It downloads an English model once; recognition
-then runs locally. Vosk package availability depends on the Pi's architecture
-and Python version.
+`recordingsound.py` uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+for local speech recognition. The CLI and model run on the Pi; after downloading
+the model, transcription does not call an API or require an internet connection.
+The `tiny.en` model is a smaller English-only starting point; larger models may
+improve accuracy but require more memory and processing time.
+
+Install the build tools and compile whisper.cpp in the project directory:
 
 ```bash
-sudo apt install sox unzip wget
+sudo apt update
+sudo apt install build-essential cmake git
+cd "/path/to/your/Final Project"
+git clone https://github.com/ggml-org/whisper.cpp.git
+cd whisper.cpp
+cmake -B build
+cmake --build build -j2
+```
+
+Download the English tiny model. This is a one-time download:
+
+```bash
+bash ./models/download-ggml-model.sh tiny.en
+cd ..
+```
+
+The script expects the default files at:
+
+```text
+whisper.cpp/build/bin/whisper-cli
+whisper.cpp/models/ggml-tiny.en.bin
+```
+
+Activate the Python environment and run the recording/transcription script:
+
+```bash
 source env/bin/activate
-python -m pip install vosk
-wget https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
-unzip vosk-model-small-en-us-0.15.zip
+python recordingsound.py
 ```
 
-The Vosk example converts the test recording to mono, 16-bit, 16 kHz WAV.
-`recordingsound.py` does the sample-rate conversion in Python when passing
-48 kHz captured audio to Vosk.
-
-```bash
-sox test.wav -c 1 -b 16 -e signed-integer speech.wav rate 16000
-```
-
-From the same directory, run:
-
-```bash
-python - <<'PY'
-import json
-import wave
-from vosk import Model, KaldiRecognizer
-
-model = Model("vosk-model-small-en-us-0.15")
-with wave.open("speech.wav", "rb") as audio:
-    if (audio.getnchannels(), audio.getsampwidth(), audio.getframerate()) != (1, 2, 16000):
-        raise ValueError("Expected mono, 16-bit, 16 kHz WAV audio")
-    recognizer = KaldiRecognizer(model, audio.getframerate())
-    segments = []
-    while True:
-        data = audio.readframes(4000)
-        if not data:
-            break
-        if recognizer.AcceptWaveform(data):
-            segments.append(json.loads(recognizer.Result())["text"])
-    segments.append(json.loads(recognizer.FinalResult())["text"])
-    print("Transcript:", " ".join(segment for segment in segments if segment))
-PY
-```
-
-An empty transcript can mean that no speech was recognized. Listen to the test
-recording first and try again in a quiet environment. Models for other
-languages are listed on the [Vosk models page](https://alphacephei.com/vosk/models).
+The script resamples the 48 kHz recording to mono 16 kHz PCM for Whisper.
+To use another model or CLI location, set `WHISPER_MODEL` or
+`WHISPER_CPP_CLI`, respectively, before running the script. `tiny.en` is for
+English; use a multilingual GGML model and adjust the language option in the
+script if you need another language.
 
 ### Using `recordingsound.py`
 
@@ -203,12 +199,10 @@ recorder = I2SMicrophoneRecorder(sample_rate=48000, device=2)
 ```
 
 `recordingsound.py` uses the same default-input capture call and 48 kHz rate as
-the working `soundtest.py`, then resamples the audio to 16 kHz for Vosk. If
-Vosk returns no words, first play the saved WAV to confirm it contains audible
-speech. The script prints an audio-level diagnostic when the transcript is
-empty. Its Google/OpenAI options may also need updates for your installed SDK
-versions; the standalone Vosk procedure above is the documented transcription
-path.
+the working `soundtest.py`, then resamples the audio to mono 16 kHz for local
+Whisper. The default backend is `whisper`; Google Cloud Speech remains an
+optional cloud backend. Vosk is also retained as an optional backend for
+existing project scripts.
 
 ## Troubleshooting
 
@@ -230,6 +224,11 @@ path.
   package name, Python version (`python --version`), and architecture
   (`uname -m`); compatibility varies by package and platform. System packages
   installed with `apt` are not normally visible inside a default venv.
+- **Local Whisper not found:** Confirm the CLI and model are in the paths shown
+  above, or set `WHISPER_CPP_CLI` and `WHISPER_MODEL` to their actual paths.
+- **Whisper build or transcription is slow:** Use the `tiny.en` model and build
+  with fewer parallel jobs (for example `cmake --build build -j1`) if the Pi
+  runs low on memory.
 - **Still stuck:** Collect `cat /proc/device-tree/model`, `cat /etc/os-release`,
   `arecord -l`, and the relevant uncommented overlay lines from the active
   config file. Avoid sharing unrelated private configuration.
@@ -238,4 +237,5 @@ path.
 
 - [Adafruit SPH0645 Raspberry Pi wiring and test](https://learn.adafruit.com/adafruit-i2s-mems-microphone-breakout/raspberry-pi-wiring-test)
 - [Raspberry Pi configuration documentation](https://www.raspberrypi.com/documentation/computers/config_txt.html)
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 - [Vosk speech recognition](https://alphacephei.com/vosk/)

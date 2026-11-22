@@ -7,7 +7,13 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 from datetime import datetime
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 
+WHISPER_SAMPLE_RATE = 16000
 VOSK_SAMPLE_RATE = 16000
 
 
@@ -119,15 +125,19 @@ class I2SMicrophoneRecorder:
 
 class SpeechToTextConverter:
     """
-    Convert audio to text using various speech-to-text backends.
+    Convert audio to text using local whisper.cpp or Google Cloud Speech.
     """
     
-    def __init__(self, backend="google"):
+    def __init__(self, backend="whisper", model_path=None, whisper_cli=None):
         """
         Initialize speech-to-text converter.
         
         Args:
-            backend (str): "google", "openai", or "vosk" (offline)
+            backend (str): "whisper" (local, default), "vosk" (local), or
+                "google" (cloud).
+            model_path (str or Path): Local whisper.cpp GGML model path.
+            whisper_cli (str or Path): whisper.cpp CLI path; defaults to the
+                local build or `whisper-cli` on PATH.
         """
         self.backend = backend
         
@@ -140,15 +150,42 @@ class SpeechToTextConverter:
                 print("Warning: google-cloud-speech not installed")
                 self.client = None
         
-        elif backend == "openai":
-            try:
-                import openai
-                self.client = openai
-                print("OpenAI Whisper initialized")
-            except ImportError:
-                print("Warning: openai library not installed")
-                self.client = None
-        
+        elif backend == "whisper":
+            project_dir = Path(__file__).resolve().parent
+            model_value = model_path or os.environ.get("WHISPER_MODEL")
+            self.model_path = Path(model_value).expanduser() if model_value else (
+                project_dir / "whisper.cpp" / "models" / "ggml-tiny.en.bin"
+            )
+            if not self.model_path.is_file():
+                raise FileNotFoundError(
+                    f"Whisper model not found: {self.model_path}. "
+                    "Build whisper.cpp and download a model; see SETUP_GUIDE.md, "
+                    "or set WHISPER_MODEL."
+                )
+
+            cli_value = whisper_cli or os.environ.get("WHISPER_CPP_CLI")
+            if cli_value:
+                cli_path = Path(cli_value).expanduser()
+                resolved_cli = (
+                    str(cli_path)
+                    if cli_path.is_file()
+                    else shutil.which(str(cli_value))
+                )
+            else:
+                local_cli = project_dir / "whisper.cpp" / "build" / "bin" / "whisper-cli"
+                resolved_cli = (
+                    str(local_cli)
+                    if local_cli.is_file()
+                    else shutil.which("whisper-cli")
+                )
+
+            if not resolved_cli:
+                raise FileNotFoundError(
+                    "whisper.cpp CLI not found. Build whisper.cpp or set "
+                    "WHISPER_CPP_CLI to the whisper-cli executable path."
+                )
+            self.whisper_cli = resolved_cli
+            print(f"Local Whisper initialized with model: {self.model_path}")
         elif backend == "vosk":
             try:
                 from vosk import Model, KaldiRecognizer
@@ -201,51 +238,101 @@ class SpeechToTextConverter:
         except Exception as e:
             return f"Error in Google transcription: {e}"
     
-    def transcribe_openai(self, audio_file):
+    def transcribe_whisper(self, audio_input, sample_rate=WHISPER_SAMPLE_RATE):
         """
-        Transcribe using OpenAI Whisper API.
-        Requires: pip install openai
-        
-        Args:
-            audio_file (str): Path to audio file
-        
-        Returns:
-            str: Transcribed text
-        """
-        if not self.client:
-            return "Error: OpenAI client not initialized"
-        
-        try:
-            with open(audio_file, "rb") as f:
-                transcript = self.client.Audio.transcribe("whisper-1", f)
-            
-            return transcript["text"]
-        
-        except Exception as e:
-            return f"Error in OpenAI transcription: {e}"
-    
-    def transcribe_vosk(self, audio_array, sample_rate):
-        """
-        Transcribe using Vosk offline speech recognition.
-        Requires: pip install vosk
-        
-        Args:
-            audio_array (numpy array): Audio data
-            sample_rate (int): Sample rate in Hz
-        
-        Returns:
-            str: Transcribed text
-        """
-        if not hasattr(self, 'model') or self.model is None:
-            return "Error: Vosk model not initialized"
-        
-        if sample_rate <= 0:
-            raise ValueError("sample_rate must be positive")
+        Transcribe audio locally using whisper.cpp.
 
-        import json
+        Args:
+            audio_input (str, Path, or numpy array): WAV file or audio samples.
+            sample_rate (int): Sample rate for array input; ignored for files.
+
+        Returns:
+            str: English transcript.
+        """
         from math import gcd
         from scipy.signal import resample_poly
 
+        if isinstance(audio_input, (str, Path)):
+            audio, source_rate = sf.read(
+                str(audio_input),
+                dtype="float32",
+                always_2d=True,
+            )
+        else:
+            if sample_rate <= 0:
+                raise ValueError("sample_rate must be positive")
+            audio = np.asarray(audio_input, dtype=np.float32)
+            source_rate = sample_rate
+            if audio.ndim == 1:
+                audio = audio[:, np.newaxis]
+            elif audio.ndim != 2:
+                raise ValueError(
+                    "audio_input must be mono or have shape (frames, channels)"
+                )
+
+        if audio.shape[0] == 0:
+            return ""
+        if source_rate <= 0:
+            raise ValueError("audio sample rate must be positive")
+        if not np.isfinite(audio).all():
+            raise ValueError("audio contains NaN or infinite values")
+
+        mono = audio.mean(axis=1)
+        divisor = gcd(source_rate, WHISPER_SAMPLE_RATE)
+        mono_16k = resample_poly(
+            mono,
+            WHISPER_SAMPLE_RATE // divisor,
+            source_rate // divisor,
+        )
+
+        with tempfile.TemporaryDirectory(prefix="local-whisper-") as temp_dir:
+            temp_path = Path(temp_dir)
+            input_path = temp_path / "input.wav"
+            output_base = temp_path / "transcript"
+            sf.write(input_path, mono_16k, WHISPER_SAMPLE_RATE, subtype="PCM_16")
+
+            command = [
+                self.whisper_cli,
+                "--model",
+                str(self.model_path),
+                "--file",
+                str(input_path),
+                "--language",
+                "en",
+                "--no-timestamps",
+                "--output-txt",
+                "--output-file",
+                str(output_base),
+            ]
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode:
+                details = result.stderr.strip() or result.stdout.strip()
+                raise RuntimeError(
+                    f"Local Whisper failed with exit code {result.returncode}: "
+                    f"{details}"
+                )
+
+            transcript_path = output_base.with_suffix(".txt")
+            if not transcript_path.is_file():
+                raise RuntimeError(
+                    "whisper.cpp completed but did not create its text output. "
+                    f"CLI output: {result.stdout.strip()}"
+                )
+            return transcript_path.read_text(encoding="utf-8").strip()
+
+    def transcribe_vosk(self, audio_array, sample_rate):
+        """Transcribe normalized audio samples locally with Vosk."""
+        from math import gcd
+        import json
+        from scipy.signal import resample_poly
+
+        if sample_rate <= 0:
+            raise ValueError("sample_rate must be positive")
         audio = np.asarray(audio_array, dtype=np.float32)
         if audio.ndim == 2:
             audio = audio.mean(axis=1)
@@ -263,30 +350,18 @@ class SpeechToTextConverter:
         audio_int16 = np.clip(audio * 32768.0, -32768, 32767).astype("<i2")
         recognizer = self.recognizer_class(self.model, VOSK_SAMPLE_RATE)
         segments = []
-        samples_per_chunk = 4000
-
-        for start in range(0, len(audio_int16), samples_per_chunk):
-            chunk = audio_int16[start:start + samples_per_chunk]
+        for start in range(0, len(audio_int16), 4000):
+            chunk = audio_int16[start:start + 4000]
             if recognizer.AcceptWaveform(chunk.tobytes()):
                 text = json.loads(recognizer.Result()).get("text", "")
                 if text:
                     segments.append(text)
-
         final_text = json.loads(recognizer.FinalResult()).get("text", "")
         if final_text:
             segments.append(final_text)
-        if not segments:
-            rms = float(np.sqrt(np.mean(np.square(audio, dtype=np.float64))))
-            peak = float(np.max(np.abs(audio)))
-            print(
-                "Vosk returned no words. Resampled audio level: "
-                f"RMS={rms:.4f}, peak={peak:.4f} (normalized)."
-            )
-            if peak < 0.01:
-                print("The recording is very quiet; check the saved WAV and microphone input.")
         return " ".join(segments)
     
-    def transcribe(self, audio_input, sample_rate=VOSK_SAMPLE_RATE):
+    def transcribe(self, audio_input, sample_rate=WHISPER_SAMPLE_RATE):
         """
         Main transcription method that handles both file paths and audio arrays.
         
@@ -296,19 +371,26 @@ class SpeechToTextConverter:
         Returns:
             str: Transcribed text
         """
-        if isinstance(audio_input, str):
+        if isinstance(audio_input, (str, Path)):
             if self.backend == "google":
-                return self.transcribe_google(audio_input)
-            elif self.backend == "openai":
-                return self.transcribe_openai(audio_input)
-            else:
-                return "File input requires google or openai backend"
+                return self.transcribe_google(str(audio_input))
+            if self.backend == "whisper":
+                return self.transcribe_whisper(audio_input)
+            if self.backend == "vosk":
+                audio, sample_rate = sf.read(
+                    str(audio_input),
+                    dtype="float32",
+                    always_2d=True,
+                )
+                return self.transcribe_vosk(audio, sample_rate)
+            raise ValueError(f"File transcription is not supported by {self.backend}")
         
         elif isinstance(audio_input, np.ndarray):
+            if self.backend == "whisper":
+                return self.transcribe_whisper(audio_input, sample_rate)
             if self.backend == "vosk":
                 return self.transcribe_vosk(audio_input, sample_rate)
-            else:
-                return "Array input requires vosk backend"
+            raise ValueError(f"Array transcription is not supported by {self.backend}")
         
         else:
             return "Invalid input type"
@@ -331,9 +413,9 @@ def main():
     print(f"Duration: {duration}s")
     print(f"Sample Rate: {sample_rate} Hz")
 
-    transcriber = SpeechToTextConverter(backend="vosk")
+    transcriber = SpeechToTextConverter(backend="whisper")
     text = transcriber.transcribe(audio_data, sample_rate=sample_rate)
-    print(f"Vosk Transcription:\n{text}\n")
+    print(f"Local Whisper Transcription:\n{text}\n")
 
 
 if __name__ == "__main__":
