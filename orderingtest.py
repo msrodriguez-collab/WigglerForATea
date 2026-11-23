@@ -15,11 +15,12 @@ while flavor is None:
     print(f"Transcribed text: {transcribed_text}")
 
     # Check for key phrases related to boba flavors
-    matchawords = ["matcha", "match", "macha"]
+    # Whisper has problems with the word "matcha" and often transcribes it incorrectly, so we include common misinterpretations in matchawords
+    matchawords = ["matcha", "match", "macha", "mattea", "matca", "matche", "matchea"]
     if "taro" in transcribed_text.lower():
         flavor = "taro"
         print("You ordered taro tea.")
-    elif "matcha" in transcribed_text.lower():
+    elif any(word in transcribed_text.lower() for word in matchawords):
         flavor = "matcha"
         print("You ordered matcha tea.")
     elif "milk" in transcribed_text.lower():
@@ -41,16 +42,19 @@ while boba_amount is None:
     regular_phrases = ["regular", "normal", "standard", "medium"]
     more_phrases = ["extra", "more", "large", "big", "largest", "max", "maximum", "double"]
     # Check for key phrases related to boba amount
-    if any(phrase in transcribed_text.lower() for phrase in none_phrases):
+    #making sure not to misidentify words (for example, "no" in "none" should not trigger the "no boba" condition incorrectly
+    # We will check for whole words to avoid misidentification
+    transcribed_text = f" {transcribed_text.lower()} "  # Add spaces to ensure whole word matching
+    if any(f" {phrase} " in transcribed_text for phrase in none_phrases):
         boba_amount = "none"
         print("You ordered no boba.")
-    elif any(phrase in transcribed_text.lower() for phrase in lesser_phrases):
+    elif any(f" {phrase} " in transcribed_text for phrase in lesser_phrases):
         boba_amount = "small"
         print("You ordered a small amount of boba.")
-    elif any(phrase in transcribed_text.lower() for phrase in regular_phrases):
+    elif any(f" {phrase} " in transcribed_text for phrase in regular_phrases):
         boba_amount = "medium"
         print("You ordered a medium amount of boba.")
-    elif any(phrase in transcribed_text.lower() for phrase in more_phrases):
+    elif any(f" {phrase} " in transcribed_text for phrase in more_phrases):
         boba_amount = "large"
         print("You ordered a large amount of boba.")
     else:
