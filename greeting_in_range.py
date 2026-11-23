@@ -9,7 +9,7 @@ DISTANCE_THRESHOLD_CM = 100  # 1 meter
 MEASUREMENT_INTERVAL = 5.0   # seconds
 
 # --- TTS Setup ---
-engine = pyttsx3.init()
+engine = pyttsx3.init('espeak')
 engine.setProperty('rate', 150)
 
 def speak(text):

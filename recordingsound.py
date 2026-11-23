@@ -73,7 +73,7 @@ class I2SMicrophoneRecorder:
         print(f"  Sample rate: {sample_rate} Hz")
         print(f"  Channels: {channels}")
 
-    def record(self, duration_seconds, output_file=None):
+    def record(self, duration_seconds, output_file=None, debug = False):
         """
         Record audio from the I2S microphone.
         
@@ -106,7 +106,8 @@ class I2SMicrophoneRecorder:
         audio_int32 = audio_data.astype(np.int32)
         peak = int(np.max(np.abs(audio_int32)))
         rms = float(np.sqrt(np.mean(np.square(audio_int32, dtype=np.float64))))
-        print(f"Input level: peak={peak}/32768, RMS={rms:.1f}/32768")
+        if debug:
+            print(f"Input level: peak={peak}/32768, RMS={rms:.1f}/32768")
         if peak == 0:
             print(
                 "Captured samples are all zero. Check the selected input device "

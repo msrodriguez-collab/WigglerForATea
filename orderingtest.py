@@ -1,7 +1,7 @@
 from recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
 
 recorder = I2SMicrophoneRecorder(sample_rate=48000)
-transcriber = SpeechToTextConverter(backend="vosk")
+transcriber = SpeechToTextConverter(backend="whisper")
 
 #testing ordering boba by recognizing key phrases in speech
 flavor = None
@@ -15,6 +15,7 @@ while flavor is None:
     print(f"Transcribed text: {transcribed_text}")
 
     # Check for key phrases related to boba flavors
+    matchawords = ["matcha", "match", "macha"]
     if "taro" in transcribed_text.lower():
         flavor = "taro"
         print("You ordered taro tea.")
@@ -37,7 +38,7 @@ while boba_amount is None:
     print(f"Transcribed text: {transcribed_text}")
     none_phrases = ["none", "no", "zero"]
     lesser_phrases = ["tiny", "few", "little", "less", "mini", "smallest"]
-    regular_phrases = ["regular", "normal", "standard"]
+    regular_phrases = ["regular", "normal", "standard", "medium"]
     more_phrases = ["extra", "more", "large", "big", "largest", "max", "maximum", "double"]
     # Check for key phrases related to boba amount
     if any(phrase in transcribed_text.lower() for phrase in none_phrases):
