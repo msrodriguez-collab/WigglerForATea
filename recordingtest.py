@@ -1,3 +1,4 @@
+# Note: This module was written with Copilot
 from recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
 from datetime import datetime
 

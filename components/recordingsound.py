@@ -1,6 +1,7 @@
 """
 Audio recording and speech-to-text conversion using Adafruit I2S MEMS microphone on Raspberry Pi.
 Uses ALSA drivers and sounddevice for hardware audio input.
+Written primarily with Copilot.
 """
 
 import numpy as np
