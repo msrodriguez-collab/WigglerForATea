@@ -27,7 +27,7 @@ class Cashier:
         print(f'Transcribed text: {transcribed_text}')
         return transcribed_text
     def flavor(self):
-        self.speak("What flavor of boba would you like?")
+        self.speak("What flavor of tea would you like?")
         while True:
             transcribed_text = self.listen(duration_seconds=5)
             matchawords = ["matcha", "match", "macha", "mattea", "matca", "matche", "matchea"]
@@ -47,6 +47,8 @@ class Cashier:
         self.speak("How much boba would you like?")
         while True:
             transcribed_text = self.listen(duration_seconds=5)
+            #cut off punctuation except for spaces
+            transcribed_text = ''.join(char for char in transcribed_text if char.isalnum() or char.isspace())
             none_phrases = ["none", "no", "zero"]
             lesser_phrases = ["tiny", "few", "little", "less", "mini", "smallest"]
             regular_phrases = ["regular", "normal", "standard", "medium"]

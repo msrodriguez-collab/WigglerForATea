@@ -120,7 +120,7 @@ packages in a virtual environment instead of using `sudo pip` or
 
 ```bash
 sudo apt update
-sudo apt install python3-venv python3-pip libportaudio2 libsndfile1
+sudo apt install python3-venv python3-pip python3-dev portaudio19-dev libportaudio2 libsndfile1 espeak-ng libespeak1
 cd "/path/to/your/Final Project"
 python3 -m venv env
 source env/bin/activate
@@ -129,9 +129,12 @@ python -m pip install -r requirements.txt
 
 Replace the example path with the actual project directory. Activate the
 environment again in each new terminal with `source env/bin/activate`.
-`requirements.txt` does not install a speech recognition backend by default.
-The CircuitPython I2S packages previously listed are not needed for this ALSA
-recording workflow.
+`requirements.txt` includes the Python packages used by the project, including
+Google Cloud Speech and Vosk. The default local Whisper backend also requires
+the separately installed executable and model described below. Google Cloud
+Speech requires credentials; Vosk requires a model. Enable I2C for the I2C
+hardware drivers. Raspberry Pi GPIO and PWM access also requires compatible
+hardware and OS configuration.
 
 ## 5. Install local Whisper
 

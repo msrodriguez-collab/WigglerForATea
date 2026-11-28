@@ -1,53 +1,29 @@
-# Raspberry Pi I2S Microphone and Speech-to-Text Requirements
-
-# Core audio recording dependencies for Raspberry Pi
-sounddevice>=0.4.5
+# Audio recording and processing
 numpy>=1.19.0
-soundfile>=0.11.0
 scipy>=1.7.0
-smbus2>=0.4.0  # Raspberry Pi I2C sensor drivers
-
-# Speech-to-Text options (choose what you need):
-
-# Option 0: Google Web Speech API through SpeechRecognition (online)
-SpeechRecognition>=3.10.0
-
-# Option 1: Google Cloud Speech-to-Text (cloud-based, high accuracy)
-# google-cloud-speech>=2.16.0
-
-# Local Whisper uses the whisper.cpp executable and model described in SETUP_GUIDE.md.
-
-# Option 3: Vosk (offline, local processing, no API key needed)
-# vosk>=0.3.45
-# pocketsphinx>=0.1.1
-
-# Optional: For enhanced audio processing
-# librosa>=0.10.0
-# matplotlib>=3.3.0 (for plotting audio/spectrograms)
-
-
-# Raspberry Pi I2S Microphone and Speech-to-Text Requirements
-
-# Core audio recording dependencies for Raspberry Pi
 sounddevice>=0.4.5
-numpy>=1.19.0
 soundfile>=0.11.0
-scipy>=1.7.0
+PyAudio>=0.2.11  # SpeechRecognition microphone input in older scripts
 
-# Speech-to-Text options (choose what you need):
-
-# Option 0: Google Web Speech API through SpeechRecognition (online)
+# Speech recognition and text-to-speech
 SpeechRecognition>=3.10.0
+google-cloud-speech>=2.16.0
+vosk>=0.3.45
+pyttsx3
 
-# Option 1: Google Cloud Speech-to-Text (cloud-based, high accuracy)
-# google-cloud-speech>=2.16.0
+# Raspberry Pi GPIO, I2C, PWM and CircuitPython hardware drivers
+RPi.GPIO; sys_platform == "linux"
+gpiozero
+smbus2>=0.4.0
+rpi-hardware-pwm; sys_platform == "linux"
+Adafruit-Blinka
+adafruit-circuitpython-pca9685
+adafruit-circuitpython-motor
 
-# Local Whisper uses the whisper.cpp executable and model described in SETUP_GUIDE.md.
+# Local Whisper also requires the whisper.cpp executable and model; see
+# SETUP_GUIDE.md. Audio and speech packages also need system libraries.
 
-# Option 3: Vosk (offline, local processing, no API key needed)
-# vosk>=0.3.45
+# Optional packages not imported by the project
 # pocketsphinx>=0.1.1
-
-# Optional: For enhanced audio processing
 # librosa>=0.10.0
-# matplotlib>=3.3.0 (for plotting audio/spectrograms)
+# matplotlib>=3.3.0
