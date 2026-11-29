@@ -8,12 +8,13 @@ YELLOW = "\033[33m"
 RESET = "\033[0m"
 
 class Cashier:
-    def __init__(self):
+    def __init__(self, voice='english-us'):
         self.recorder = I2SMicrophoneRecorder(sample_rate=48000)
         self.transcriber = SpeechToTextConverter(backend="whisper")
         self.speech_engine = pyttsx3.init()
         self.speech_engine.setProperty("rate", 150)  # Set speaking rate
         self.speech_engine.setProperty("volume", 1.0)  # Set volume to maximum
+        self.speech_engine.setProperty("voice", voice)
         print(f"{YELLOW}Cashier initialized and ready to take orders.{RESET}")
     def speak(self, text):
         print(f"{BLUE}Cashier: {text}{RESET}")
@@ -50,9 +51,9 @@ class Cashier:
             #cut off punctuation except for spaces
             transcribed_text = ''.join(char for char in transcribed_text if char.isalnum() or char.isspace())
             none_phrases = ["none", "no", "zero"]
-            lesser_phrases = ["tiny", "few", "little", "less", "mini", "smallest"]
+            lesser_phrases = ["tiny", "few", "little", "less", "mini", "smallest", "some", "small"]
             regular_phrases = ["regular", "normal", "standard", "medium"]
-            more_phrases = ["extra", "more", "large", "big", "largest", "max", "maximum", "double"]
+            more_phrases = ["extra", "more", "large", "big", "largest", "max", "maximum", "double", "lots"]
             transcribed_text = f" {transcribed_text.lower()} "
             if any(f" {phrase} " in transcribed_text for phrase in none_phrases):
                 self.speak("You ordered no boba.")
