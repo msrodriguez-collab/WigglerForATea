@@ -3,7 +3,7 @@ from components.pca9685 import (
     PCA9685LEDAndMotorBoard,
     PCA9685Servo,
 )
-from components.recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
+
 from components.stepper import A4988_Double_Stepper
 from components.mcp9808_mod import mcp9808
 from components.HCSR04_mod import HCSR04
@@ -90,11 +90,22 @@ MATCHA_PUMP = 7
 TARO_PUMP = 8
 STIRRING_MOTOR = 9
 #hexcodes for LEDs
-colorpurp = 0x8E0AF2
-colorgreen = 0x76A635
-colorwhite = 0xFFFFFF
-colorred = 0xFF0000
-coloryellow = 0xFFD900
+
+colors = {
+    "taro": 0x8E0AF2,
+    "matcha": 0x76A635,
+    "milk": 0xFFFFFF,
+
+    "red": 0xFF0000,
+    "yellow": 0xFFD900
+}
+
+boba_amount_converter = {
+    "none"  : 0,
+    "small" : 3200, 
+    "medium": 6400,
+    "large" : 9600
+}
 
 stepper = A4988_Double_Stepper(DIR, TURNTABLE, AUGER, ENABLE)
 ultrasonic_sensor = HCSR04()
@@ -141,31 +152,19 @@ cashier.speak("Please wait while we prepare your order.")
 
 # Prepare the boba order based on flavor and amount
 #setting flavor LED based on the chosen flavor
-if flavor == "taro":
-    flavor_led.set_color(colorpurp)
-elif flavor == "matcha":
-    flavor_led.set_color(colorgreen)
-elif flavor == "milk":
-    flavor_led.set_color(colorwhite)
+flavor_led.set_color(colors[flavor])
 
 #setting second LED to red to indicate progress
-indicator_led.set_color(colorred)
+indicator_led.set_color(colors["red"])
 
 #turning turntable 90 degrees to boba auger
 for _ in range(800):
     stepper.step1()
     time.sleep(0.001)
 #determining number of auger turns based on boba amount
-if boba_amount == "none":
-    auger_turns = 0
-elif boba_amount == "small":
-    auger_turns = 3200
-elif boba_amount == "medium":
-    auger_turns = 6400
-elif boba_amount == "large":
-    auger_turns = 9600
 
 #turning auger based on determined number of turns
+auger_turns = boba_amount_converter[boba_amount]
 for _ in range(auger_turns):
     stepper.step2()
     time.sleep(0.001)
@@ -193,7 +192,7 @@ matcha_pump.set_speed(0)
 milk_pump.set_speed(0)
 
 #turning indicator LED yellow 
-indicator_led.set_color(coloryellow)
+indicator_led.set_color(colors["yellow"])
 #turning turntable 90 degrees to the next position
 for _ in range(800):
     stepper.step1()
