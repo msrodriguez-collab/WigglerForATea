@@ -17,7 +17,10 @@ class PCA9685Board:
             raise ValueError("Duty cycle must be between 0 and 65535")
 
         self.device.channels[channel].duty_cycle = int(duty_cycle)
-
+    def read_duty_cycle(self, channel):
+        if not 0 <= channel < 16:
+            raise ValueError("PCA9685 channel must be between 0 and 15")
+        return self.device.channels[channel].duty_cycle
     def cleanup(self):
         self.device.deinit()
         self.i2c.deinit()
