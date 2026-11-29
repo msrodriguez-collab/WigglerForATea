@@ -1,10 +1,6 @@
-from components.pca9685 import (
-    PCA9685,
-    PCA9685LEDAndMotorBoard,
-    PCA9685Servo,
-)
+from components.pca9685 import PCA9685
 
-from components.stepper import A4988_Double_Stepper
+from components.a4998_stepper import A4988_Double_Stepper
 from components.mcp9808_mod import mcp9808
 from components.HCSR04_mod import HCSR04
 from components.nau7802_mod import NAU7802
@@ -73,24 +69,20 @@ import time
 
 #GPIO Pins
 TURNTABLE = 5
-AUGER = 6
-DIR = 13
-ENABLE = 26
-#microstepping
-MICROSTEPS = 16
-#PCA9685 Channels for LEDs and Motors
-RED1 = 0
-GREEN1 = 1
-BLUE1 = 2
-GREEN2 = 3
-RED2 = 4
-BLUE2 = 5
-MILK_PUMP = 6
-MATCHA_PUMP = 7
-TARO_PUMP = 8
-STIRRING_MOTOR = 9
-#hexcodes for LEDs
+AUGER     = 6
+DIR       = 13
+ENABLE    = 26
 
+#PCA9685 Channels for LEDs and Motors
+FLAVOR_LED_CHANNELS = (0, 1, 2)
+INDICATOR_LED_CHANNELS = (3, 4, 5)
+
+MILK_PUMP   = 6
+MATCHA_PUMP = 7
+TARO_PUMP   = 8
+STIRRING_MOTOR = 9
+
+#hexcodes for LEDs
 colors = {
     "taro": 0x8E0AF2,
     "matcha": 0x76A635,
@@ -102,41 +94,50 @@ colors = {
 
 boba_amount_converter = {
     "none"  : 0,
-    "small" : 3200, 
-    "medium": 6400,
-    "large" : 9600
+    "small" : 360,
+    "medium": 720,
+    "large" : 1080,
 }
+STEPPER_SPEED_DEGREES_PER_SECOND = 112.5
 
-stepper = A4988_Double_Stepper(DIR, TURNTABLE, AUGER, ENABLE)
-ultrasonic_sensor = HCSR04()
+#steppers
+steppers = A4988_Double_Stepper(DIR, TURNTABLE, AUGER, ENABLE)
+turntable = steppers.motor1()
+auger     = steppers.motor2()
 
-led_motor_board = PCA9685LEDAndMotorBoard()
-
-flavor_led     = led_motor_board.put_led(RED1, GREEN1, BLUE1)
-indicator_led  = led_motor_board.put_led(RED2, GREEN2, BLUE2)
-
+#motors and leds
+led_motor_board = PCA9685(frequency=1000)
+flavor_led     = led_motor_board.put_led(*FLAVOR_LED_CHANNELS)
+indicator_led  = led_motor_board.put_led(*INDICATOR_LED_CHANNELS)
 milk_pump      = led_motor_board.put_motor(MILK_PUMP)
 matcha_pump    = led_motor_board.put_motor(MATCHA_PUMP)
 taro_pump      = led_motor_board.put_motor(TARO_PUMP)
 stirring_motor = led_motor_board.put_motor(STIRRING_MOTOR)
 
+#servos
 servoboard = PCA9685(address=0x41)
-stirringservo = PCA9685Servo(servoboard, channel=0)
-armpivot = PCA9685Servo(servoboard, channel=1)
-armelbow = PCA9685Servo(servoboard, channel=2)
-armclaw = PCA9685Servo(servoboard, channel=3)
+stirring_servo = servoboard.add_servo(channel=0)
+armpivot       = servoboard.add_servo(channel=1)
+armelbow       = servoboard.add_servo(channel=2)
+armclaw        = servoboard.add_servo(channel=3)
+
+#sensors
+ultrasonic_sensor = HCSR04()
 tempsensor = mcp9808()
 loadcell = NAU7802()
+
+
 cashier = Cashier()
 
-#note: these should be adjusted based on where we need the servos to start
-stirringservo.set_angle(0)
+#@TODO: these should be adjusted based on where we need the servos to start
+stirring_servo.set_angle(0)
 armpivot.set_angle(0)
 armelbow.set_angle(0)
 armclaw.set_angle(0)
 time.sleep(0.5)  # Give some time for the servos to reach their initial positions
-#Identify when customer is close (40 cm)
 
+
+#Identify when customer is close (40 cm)
 customerclose = False
 while customerclose == False:
     distance = ultrasonic_sensor.echo()
@@ -145,45 +146,37 @@ while customerclose == False:
     time.sleep(0.1)
 
 cashier.speak("Cashier: Hello! Welcome to the boba stand.")
-flavor = cashier.flavor()
+flavor = cashier.get_flavor()
 boba_amount = cashier.boba_amount()
 cashier.speak(f"You ordered {flavor} tea with {boba_amount} boba.")
 cashier.speak("Please wait while we prepare your order.")
 
 # Prepare the boba order based on flavor and amount
-#setting flavor LED based on the chosen flavor
-flavor_led.set_color(colors[flavor])
 
-#setting second LED to red to indicate progress
+#Setting indicator leds
+flavor_led.set_color(colors[flavor])
 indicator_led.set_color(colors["red"])
 
-#turning turntable 90 degrees to boba auger
-for _ in range(800):
-    stepper.step1()
-    time.sleep(0.001)
-#determining number of auger turns based on boba amount
+#Turning turntable
+turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
-#turning auger based on determined number of turns
+#turning auger based on boba amount
 auger_turns = boba_amount_converter[boba_amount]
-for _ in range(auger_turns):
-    stepper.step2()
-    time.sleep(0.001)
+auger.turn(auger_turns, STEPPER_SPEED_DEGREES_PER_SECOND)
 
 #turning tunrtable 90 degrees to the next position
-for _ in range(800):
-    stepper.step1()
-    time.sleep(0.001)
+turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
 #dispensing drink
 if flavor == "taro":
     taro_pump.set_speed(100)
-    time.sleep(10)
 elif flavor == "matcha":
     matcha_pump.set_speed(100)
-    time.sleep(10)
 elif flavor == "milk":
     milk_pump.set_speed(100)
-    time.sleep(10)
+
+#@TODO fix this hardcoded duration
+time.sleep(10)
 
 #Note: using a simple timer for now. We will need to change this to instead detect weight from the load cell.
 #turning off all pumps after dispensing
@@ -193,12 +186,12 @@ milk_pump.set_speed(0)
 
 #turning indicator LED yellow 
 indicator_led.set_color(colors["yellow"])
+
 #turning turntable 90 degrees to the next position
-for _ in range(800):
-    stepper.step1()
-    time.sleep(0.001)
+turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+
 #lowering stirring arm 
-stirringservo.set_angle(90)  # Adjust this angle as needed to lower the arm
+stirring_servo.set_angle(90)  # Adjust this angle as needed to lower the arm
 time.sleep(0.5)  # Give some time for the servo to reach the lowered position
 #stirring the drink
 stirring_motor.set_speed(50)

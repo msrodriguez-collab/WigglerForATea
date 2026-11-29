@@ -1,4 +1,4 @@
-from recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
+from interface.recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
 import pyttsx3
 
 RED = "\033[31m"
@@ -27,7 +27,8 @@ class Cashier:
         transcribed_text = self.transcriber.transcribe(audio_data, sample_rate)
         print(f'Transcribed text: {transcribed_text}')
         return transcribed_text
-    def flavor(self):
+    
+    def get_flavor(self):
         self.speak("What flavor of tea would you like?")
         while True:
             transcribed_text = self.listen(duration_seconds=5)
@@ -44,6 +45,7 @@ class Cashier:
             else:
                 self.speak("Could not recognize a specific boba flavor in your order. Please try again and make sure to mention the flavor clearly.")
                 self.speak("Let's try again.")
+                
     def boba_amount(self):
         self.speak("How much boba would you like?")
         while True:

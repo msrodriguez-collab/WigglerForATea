@@ -139,8 +139,9 @@ hardware and OS configuration.
 ## 5. Install local Whisper
 
 `recordingsound.py` uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
-for local speech recognition. The CLI and model run on the Pi; after downloading
-the model, transcription does not call an API or require an internet connection.
+for local speech recognition. The server and model run on the Pi; after
+downloading the model, transcription does not call an API or require an
+internet connection.
 The `tiny.en` model is a smaller English-only starting point; larger models may
 improve accuracy but require more memory and processing time.
 
@@ -152,7 +153,7 @@ sudo apt install build-essential cmake git
 cd "/path/to/your/Final Project"
 git clone https://github.com/ggml-org/whisper.cpp.git
 cd whisper.cpp
-cmake -B build
+cmake -B build -DWHISPER_BUILD_SERVER=ON
 cmake --build build -j2
 ```
 
@@ -166,9 +167,13 @@ cd ..
 The script expects the default files at:
 
 ```text
-whisper.cpp/build/bin/whisper-cli
+whisper.cpp/build/bin/whisper-server
 whisper.cpp/models/ggml-tiny.en.bin
 ```
+
+The application starts `whisper-server` as a local child process, waits for its
+model to load, and reuses it for each transcription. It binds only to
+`127.0.0.1` and is stopped when the Python process exits.
 
 Activate the Python environment and run the recording/transcription script:
 
@@ -178,8 +183,8 @@ python recordingsound.py
 ```
 
 The script resamples the 48 kHz recording to mono 16 kHz PCM for Whisper.
-To use another model or CLI location, set `WHISPER_MODEL` or
-`WHISPER_CPP_CLI`, respectively, before running the script. `tiny.en` is for
+To use another model or server location, set `WHISPER_MODEL` or
+`WHISPER_CPP_SERVER`, respectively, before running the script. `tiny.en` is for
 English; use a multilingual GGML model and adjust the language option in the
 script if you need another language.
 
@@ -205,7 +210,8 @@ recorder = I2SMicrophoneRecorder(sample_rate=48000, device=2)
 the working `soundtest.py`, then resamples the audio to mono 16 kHz for local
 Whisper. The default backend is `whisper`; Google Cloud Speech remains an
 optional cloud backend. Vosk is also retained as an optional backend for
-existing project scripts.
+existing project scripts. Its model and recognizer remain loaded in the Python
+process and the recognizer is reset between recordings.
 
 ## Troubleshooting
 
@@ -227,8 +233,9 @@ existing project scripts.
   package name, Python version (`python --version`), and architecture
   (`uname -m`); compatibility varies by package and platform. System packages
   installed with `apt` are not normally visible inside a default venv.
-- **Local Whisper not found:** Confirm the CLI and model are in the paths shown
-  above, or set `WHISPER_CPP_CLI` and `WHISPER_MODEL` to their actual paths.
+- **Local Whisper not found:** Confirm the server and model are in the paths
+  shown above, or set `WHISPER_CPP_SERVER` and `WHISPER_MODEL` to their actual
+  paths.
 - **Whisper build or transcription is slow:** Use the `tiny.en` model and build
   with fewer parallel jobs (for example `cmake --build build -j1`) if the Pi
   runs low on memory.

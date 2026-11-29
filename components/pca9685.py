@@ -10,6 +10,12 @@ class PCA9685:
         self.frequency = frequency
         self.device.frequency = frequency
 
+    def put_led(self, red_channel, green_channel, blue_channel):
+        return PCA9685RGBLED(self, red_channel, green_channel, blue_channel)
+
+    def put_motor(self, channel):
+        return PCA9685DCMotor(self, channel)
+
     def set_duty_cycle(self, channel, duty_cycle):
         if not 0 <= channel < 16:
             raise ValueError("PCA9685 channel must be between 0 and 15")
@@ -22,6 +28,11 @@ class PCA9685:
         if not 0 <= channel < 16:
             raise ValueError("PCA9685 channel must be between 0 and 15")
         return self.device.channels[channel].duty_cycle
+
+    def add_servo(self, channel):
+        if self.frequency != 50:
+            raise ValueError("Servos require a PCA9685 frequency of 50 Hz")
+        return PCA9685Servo(self, channel)
     
     def cleanup(self):
         self.device.deinit()
@@ -80,22 +91,6 @@ class PCA9685DCMotor:
 
     def set_duty_cycle(self, duty_cycle):
         self.pca.set_duty_cycle(self.channel, duty_cycle)
-
-
-class PCA9685LEDAndMotorBoard(PCA9685):
-    """PCA9685 for RGB LEDs and motor drivers, defaulting to 1 kHz.
-
-    All channels share a frequency; use a separate 50 Hz board for servos.
-    """
-
-    def __init__(self, address=0x40, frequency=1000):
-        super().__init__(address=address, frequency=frequency)
-
-    def put_led(self, red_channel, green_channel, blue_channel):
-        return PCA9685RGBLED(self, red_channel, green_channel, blue_channel)
-
-    def put_motor(self, channel):
-        return PCA9685DCMotor(self, channel)
 
 
 class PCA9685Servo:

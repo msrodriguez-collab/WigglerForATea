@@ -3,15 +3,23 @@ Audio recording and speech-to-text conversion using Adafruit I2S MEMS microphone
 Uses ALSA drivers and sounddevice for hardware audio input.
 """
 
-import numpy as np
-import sounddevice as sd
-import soundfile as sf
+import atexit
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+import numpy as np
+import sounddevice as sd
+import soundfile as sf
 
 WHISPER_SAMPLE_RATE = 16000
 VOSK_SAMPLE_RATE = 16000
@@ -129,7 +137,7 @@ class SpeechToTextConverter:
     Convert audio to text using local whisper.cpp or Google Cloud Speech.
     """
     
-    def __init__(self, backend="whisper", model_path=None, whisper_cli=None):
+    def __init__(self, backend="whisper", model_path=None, whisper_server=None):
         """
         Initialize speech-to-text converter.
         
@@ -137,10 +145,13 @@ class SpeechToTextConverter:
             backend (str): "whisper" (local, default), "vosk" (local), or
                 "google" (cloud).
             model_path (str or Path): Local whisper.cpp GGML model path.
-            whisper_cli (str or Path): whisper.cpp CLI path; defaults to the
-                local build or `whisper-cli` on PATH.
+            whisper_server (str or Path): whisper.cpp server executable; defaults
+                to the local build or `whisper-server` on PATH.
         """
         self.backend = backend
+        self._whisper_process = None
+        self._whisper_server_log = None
+        self._whisper_server_url = None
         
         if backend == "google":
             try:
@@ -152,7 +163,7 @@ class SpeechToTextConverter:
                 self.client = None
         
         elif backend == "whisper":
-            project_dir = Path(__file__).resolve().parent
+            project_dir = Path(__file__).resolve().parents[1]
             model_value = model_path or os.environ.get("WHISPER_MODEL")
             self.model_path = Path(model_value).expanduser() if model_value else (
                 project_dir / "whisper.cpp" / "models" / "ggml-tiny.en.bin"
@@ -163,35 +174,40 @@ class SpeechToTextConverter:
                     "Build whisper.cpp and download a model; see SETUP_GUIDE.md, "
                     "or set WHISPER_MODEL."
                 )
+            self.model_path = self.model_path.resolve()
 
-            cli_value = whisper_cli or os.environ.get("WHISPER_CPP_CLI")
-            if cli_value:
-                cli_path = Path(cli_value).expanduser()
-                resolved_cli = (
-                    str(cli_path)
-                    if cli_path.is_file()
-                    else shutil.which(str(cli_value))
+            server_value = whisper_server or os.environ.get("WHISPER_CPP_SERVER")
+            if server_value:
+                server_path = Path(server_value).expanduser()
+                resolved_server = (
+                    str(server_path.resolve())
+                    if server_path.is_file()
+                    else shutil.which(str(server_value))
                 )
             else:
-                local_cli = project_dir / "whisper.cpp" / "build" / "bin" / "whisper-cli"
-                resolved_cli = (
-                    str(local_cli)
-                    if local_cli.is_file()
-                    else shutil.which("whisper-cli")
+                local_server = (
+                    project_dir / "whisper.cpp" / "build" / "bin" / "whisper-server"
+                )
+                resolved_server = (
+                    str(local_server)
+                    if local_server.is_file()
+                    else shutil.which("whisper-server")
                 )
 
-            if not resolved_cli:
+            if not resolved_server:
                 raise FileNotFoundError(
-                    "whisper.cpp CLI not found. Build whisper.cpp or set "
-                    "WHISPER_CPP_CLI to the whisper-cli executable path."
+                    "whisper.cpp server not found. Build the whisper-server target "
+                    "or set WHISPER_CPP_SERVER to its executable path."
                 )
-            self.whisper_cli = resolved_cli
+            self.whisper_server = resolved_server
             print(f"Local Whisper initialized with model: {self.model_path}")
+            atexit.register(self.close)
+            self._start_whisper_server(project_dir)
         elif backend == "vosk":
             try:
                 from vosk import Model, KaldiRecognizer
                 self.model = Model(lang="en-us")
-                self.recognizer_class = KaldiRecognizer
+                self.recognizer = KaldiRecognizer(self.model, VOSK_SAMPLE_RATE)
                 print("Vosk offline speech recognition initialized")
             except ImportError:
                 raise ImportError(
@@ -199,6 +215,157 @@ class SpeechToTextConverter:
                 ) from None
         else:
             raise ValueError(f"Unsupported speech-to-text backend: {backend}")
+
+    def _start_whisper_server(self, project_dir):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
+            server_socket.bind(("127.0.0.1", 0))
+            port = server_socket.getsockname()[1]
+
+        self._whisper_server_url = f"http://127.0.0.1:{port}"
+        self._whisper_server_log = tempfile.TemporaryFile()
+        command = [
+            self.whisper_server,
+            "--model",
+            str(self.model_path),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--language",
+            "en",
+            "--no-timestamps",
+            "--no-gpu",
+        ]
+        try:
+            self._whisper_process = subprocess.Popen(
+                command,
+                cwd=project_dir,
+                stdout=self._whisper_server_log,
+                stderr=subprocess.STDOUT,
+            )
+        except OSError as error:
+            self._whisper_server_log.close()
+            self._whisper_server_log = None
+            raise RuntimeError(
+                f"Failed to start whisper.cpp server: {error}"
+            ) from error
+
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if self._whisper_process.poll() is not None:
+                details = self._read_whisper_server_log()
+                self.close()
+                raise RuntimeError(
+                    "whisper.cpp server exited during startup"
+                    + (f": {details}" if details else "")
+                )
+
+            try:
+                with urllib.request.urlopen(
+                    f"{self._whisper_server_url}/health",
+                    timeout=1,
+                ) as response:
+                    health = json.loads(response.read())
+                    if isinstance(health, dict) and health.get("status") == "ok":
+                        return
+            except (
+                urllib.error.URLError,
+                TimeoutError,
+                json.JSONDecodeError,
+            ):
+                pass
+            time.sleep(0.2)
+
+        self._stop_whisper_server()
+        details = self._read_whisper_server_log()
+        self.close()
+        raise TimeoutError(
+            "Timed out waiting for whisper.cpp server to load its model"
+            + (f": {details}" if details else "")
+        )
+
+    def _read_whisper_server_log(self):
+        if self._whisper_server_log is None:
+            return ""
+        self._whisper_server_log.flush()
+        self._whisper_server_log.seek(0)
+        return self._whisper_server_log.read().decode(
+            "utf-8",
+            errors="replace",
+        )[-4000:].strip()
+
+    def _stop_whisper_server(self):
+        process = self._whisper_process
+        if process is None:
+            return
+        if process.poll() is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        self._whisper_process = None
+
+    def close(self):
+        self._stop_whisper_server()
+        if self._whisper_server_log is not None:
+            self._whisper_server_log.close()
+            self._whisper_server_log = None
+        self._whisper_server_url = None
+
+    def _transcribe_whisper_file(self, audio_path):
+        if (
+            self._whisper_process is None
+            or self._whisper_process.poll() is not None
+            or self._whisper_server_url is None
+        ):
+            raise RuntimeError("Whisper server is not running")
+
+        boundary = uuid.uuid4().hex
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="input.wav"\r\n'
+            "Content-Type: audio/wav\r\n\r\n"
+        ).encode("ascii")
+        body += audio_path.read_bytes()
+        body += (
+            f"\r\n--{boundary}\r\n"
+            'Content-Disposition: form-data; name="response_format"\r\n\r\n'
+            "json\r\n"
+            f"--{boundary}--\r\n"
+        ).encode("ascii")
+        request = urllib.request.Request(
+            f"{self._whisper_server_url}/inference",
+            data=body,
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                result = json.loads(response.read())
+        except urllib.error.HTTPError as error:
+            details = error.read().decode("utf-8", errors="replace").strip()
+            raise RuntimeError(
+                f"Whisper server returned HTTP {error.code}"
+                + (f": {details}" if details else "")
+            ) from error
+        except urllib.error.URLError as error:
+            raise RuntimeError("Could not reach the local Whisper server") from error
+        except json.JSONDecodeError as error:
+            raise RuntimeError("Whisper server returned invalid JSON") from error
+
+        transcript = result.get("text") if isinstance(result, dict) else None
+        if not isinstance(transcript, str):
+            raise RuntimeError("Whisper server response did not contain transcript text")
+        return transcript.strip()
     
     def transcribe_google(self, audio_file):
         """
@@ -289,42 +456,8 @@ class SpeechToTextConverter:
         with tempfile.TemporaryDirectory(prefix="local-whisper-") as temp_dir:
             temp_path = Path(temp_dir)
             input_path = temp_path / "input.wav"
-            output_base = temp_path / "transcript"
             sf.write(input_path, mono_16k, WHISPER_SAMPLE_RATE, subtype="PCM_16")
-
-            command = [
-                self.whisper_cli,
-                "--model",
-                str(self.model_path),
-                "--file",
-                str(input_path),
-                "--language",
-                "en",
-                "--no-timestamps",
-                "--output-txt",
-                "--output-file",
-                str(output_base),
-            ]
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if result.returncode:
-                details = result.stderr.strip() or result.stdout.strip()
-                raise RuntimeError(
-                    f"Local Whisper failed with exit code {result.returncode}: "
-                    f"{details}"
-                )
-
-            transcript_path = output_base.with_suffix(".txt")
-            if not transcript_path.is_file():
-                raise RuntimeError(
-                    "whisper.cpp completed but did not create its text output. "
-                    f"CLI output: {result.stdout.strip()}"
-                )
-            return transcript_path.read_text(encoding="utf-8").strip()
+            return self._transcribe_whisper_file(input_path)
 
     def transcribe_vosk(self, audio_array, sample_rate):
         """Transcribe normalized audio samples locally with Vosk."""
@@ -349,17 +482,20 @@ class SpeechToTextConverter:
             sample_rate // divisor,
         )
         audio_int16 = np.clip(audio * 32768.0, -32768, 32767).astype("<i2")
-        recognizer = self.recognizer_class(self.model, VOSK_SAMPLE_RATE)
+        recognizer = self.recognizer
         segments = []
-        for start in range(0, len(audio_int16), 4000):
-            chunk = audio_int16[start:start + 4000]
-            if recognizer.AcceptWaveform(chunk.tobytes()):
-                text = json.loads(recognizer.Result()).get("text", "")
-                if text:
-                    segments.append(text)
-        final_text = json.loads(recognizer.FinalResult()).get("text", "")
-        if final_text:
-            segments.append(final_text)
+        try:
+            for start in range(0, len(audio_int16), 4000):
+                chunk = audio_int16[start:start + 4000]
+                if recognizer.AcceptWaveform(chunk.tobytes()):
+                    text = json.loads(recognizer.Result()).get("text", "")
+                    if text:
+                        segments.append(text)
+            final_text = json.loads(recognizer.FinalResult()).get("text", "")
+            if final_text:
+                segments.append(final_text)
+        finally:
+            recognizer.Reset()
         return " ".join(segments)
     
     def transcribe(self, audio_input, sample_rate=WHISPER_SAMPLE_RATE):

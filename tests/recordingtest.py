@@ -1,5 +1,5 @@
 # Note: This module was written with Copilot
-from recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
+from interface.recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
 from datetime import datetime
 
 # Initialize the recorder (auto-detects I2S device)

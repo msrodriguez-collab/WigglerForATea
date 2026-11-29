@@ -52,12 +52,11 @@ with patch.dict(
     spec.loader.exec_module(pca_module)
 
 
-class PCA9685LEDAndMotorBoardTests(unittest.TestCase):
+class PCA9685Tests(unittest.TestCase):
     def setUp(self):
-        self.board = pca_module.PCA9685LEDAndMotorBoard()
+        self.board = pca_module.PCA9685(frequency=1000)
 
-    def test_is_pca9685_with_rgb_and_motor_frequency_default(self):
-        self.assertIsInstance(self.board, pca_module.PCA9685)
+    def test_configures_requested_rgb_and_motor_frequency(self):
         self.assertEqual(self.board.frequency, 1000)
         self.assertEqual(self.board.device.frequency, 1000)
 
@@ -107,6 +106,18 @@ class PCA9685LEDAndMotorBoardTests(unittest.TestCase):
         self.assertEqual(self.board.read_duty_cycle(6), 12345)
         with self.assertRaises(ValueError):
             motor.set_duty_cycle(65536)
+
+    def test_add_servo_returns_servo_attached_to_base_board(self):
+        servo_board = pca_module.PCA9685(address=0x41)
+        servo = servo_board.add_servo(channel=3)
+
+        self.assertIsInstance(servo, pca_module.PCA9685Servo)
+        servo.set_angle(90)
+        self.assertEqual(servo_board.read_duty_cycle(3), 4915)
+
+    def test_add_servo_rejects_non_50_hz_board(self):
+        with self.assertRaisesRegex(ValueError, "50 Hz"):
+            self.board.add_servo(channel=3)
 
 
 if __name__ == "__main__":

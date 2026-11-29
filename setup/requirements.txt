@@ -19,6 +19,7 @@ rpi-hardware-pwm; sys_platform == "linux"
 Adafruit-Blinka
 adafruit-circuitpython-pca9685
 adafruit-circuitpython-motor
+pyserial>=3.5
 
 # Local Whisper also requires the whisper.cpp executable and model; see
 # SETUP_GUIDE.md. Audio and speech packages also need system libraries.
