@@ -1,5 +1,5 @@
 """
-Audio recording and speech-to-text conversion using Adafruit I2S MEMS microphone on Raspberry Pi.
+Audio recording and speech-to-text using an Adafruit I2S MEMS microphone.
 Uses ALSA drivers and sounddevice for hardware audio input.
 """
 

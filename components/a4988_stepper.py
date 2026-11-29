@@ -1,5 +1,5 @@
 """
-We made our own board that combines two A4988's
+Driver for the project's dual-A4988 stepper board.
 7 pins needed
 - V_motor (~6-10)
 - V_logic (3.3)

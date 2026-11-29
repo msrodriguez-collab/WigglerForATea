@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from interface.recordingsound import SpeechToTextConverter
+from interface.recording_sound import SpeechToTextConverter
 
 
 class SpeechToTextConverterTests(unittest.TestCase):
@@ -27,14 +27,14 @@ class SpeechToTextConverterTests(unittest.TestCase):
             health_response.read.return_value = b'{"status":"ok"}'
 
             with patch(
-                "interface.recordingsound.subprocess.Popen",
+                "interface.recording_sound.subprocess.Popen",
                 return_value=process,
             ) as start_server:
                 with patch(
-                    "interface.recordingsound.urllib.request.urlopen",
+                    "interface.recording_sound.urllib.request.urlopen",
                     side_effect=[invalid_health_response, health_response],
                 ) as health_check:
-                    with patch("interface.recordingsound.time.sleep"):
+                    with patch("interface.recording_sound.time.sleep"):
                         converter = SpeechToTextConverter(
                             backend="whisper",
                             model_path=model_path,
@@ -62,7 +62,7 @@ class SpeechToTextConverterTests(unittest.TestCase):
             response.__enter__.return_value = response
             response.read.return_value = b'{"text":"matcha"}'
             with patch(
-                "interface.recordingsound.urllib.request.urlopen",
+                "interface.recording_sound.urllib.request.urlopen",
                 return_value=response,
             ) as urlopen:
                 transcript = converter._transcribe_whisper_file(audio_path)

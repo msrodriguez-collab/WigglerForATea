@@ -1,10 +1,10 @@
-"""
-Ultrasonic Sensor
+"""HC-SR04 ultrasonic distance sensor driver."""
 
-"""
+import math
+import time
 
 import RPi.GPIO as GPIO
-import time
+
 
 class HCSR04:
     TIMEOUT = 0.040
@@ -36,4 +36,23 @@ class HCSR04:
             raise TimeoutError("HC-SR04 ECHO pulse exceeded maximum duration")
         distance = pulsetime * 343 / 2
         return round(distance, 2)
+
+    def wait_for_presence(self, max_distance=0.4, poll_interval=0.1):
+        """Wait until an object is within max_distance meters and return distance."""
+        for value, name in (
+            (max_distance, "max_distance"),
+            (poll_interval, "poll_interval"),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"{name} must be a number")
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be positive and finite")
+
+        while True:
+            distance = self.echo()
+            if distance <= max_distance:
+                return distance
+            time.sleep(poll_interval)
+
+
 hcsr04 = HCSR04

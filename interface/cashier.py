@@ -1,4 +1,4 @@
-from interface.recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
+from interface.recording_sound import I2SMicrophoneRecorder, SpeechToTextConverter
 import pyttsx3
 
 RED = "\033[31m"

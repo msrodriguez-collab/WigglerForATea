@@ -138,8 +138,9 @@ hardware and OS configuration.
 
 ## 5. Install local Whisper
 
-`recordingsound.py` uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
-for local speech recognition. The server and model run on the Pi; after
+`interface/recording_sound.py` uses
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) for local speech
+recognition. The server and model run on the Pi; after
 downloading the model, transcription does not call an API or require an
 internet connection.
 The `tiny.en` model is a smaller English-only starting point; larger models may
@@ -179,7 +180,7 @@ Activate the Python environment and run the recording/transcription script:
 
 ```bash
 source env/bin/activate
-python recordingsound.py
+python interface/recording_sound.py
 ```
 
 The script resamples the 48 kHz recording to mono 16 kHz PCM for Whisper.
@@ -188,7 +189,7 @@ To use another model or server location, set `WHISPER_MODEL` or
 English; use a multilingual GGML model and adjust the language option in the
 script if you need another language.
 
-### Using `recordingsound.py`
+### Using `interface/recording_sound.py`
 
 The recorder uses the system's default PortAudio input, as `soundtest.py`
 does. It no longer guesses a PortAudio index from `arecord -l`—ALSA card
@@ -206,9 +207,9 @@ matching the working `soundtest.py` and the I2S sound-card setup:
 recorder = I2SMicrophoneRecorder(sample_rate=48000, device=2)
 ```
 
-`recordingsound.py` uses the same default-input capture call and 48 kHz rate as
-the working `soundtest.py`, then resamples the audio to mono 16 kHz for local
-Whisper. The default backend is `whisper`; Google Cloud Speech remains an
+`interface/recording_sound.py` uses the same default-input capture call and
+48 kHz rate as the working `soundtest.py`, then resamples audio to mono 16 kHz
+for local Whisper. The default backend is `whisper`; Google Cloud Speech remains an
 optional cloud backend. Vosk is also retained as an optional backend for
 existing project scripts. Its model and recognizer remain loaded in the Python
 process and the recognizer is reset between recordings.

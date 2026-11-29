@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-mcp9808 Temperature Sensor Driver for Python 3.x.x
+MCP9808 temperature sensor driver.
 
 Revised by: Ran Yang, September 2025
 Revised 9/26/2026: address check, MCP9808 class name, negative-limit encoding fix

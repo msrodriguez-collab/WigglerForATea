@@ -1,4 +1,4 @@
-"""NAU7802 load-cell driver for a Raspberry Pi.
+"""NAU7802 load-cell driver for Raspberry Pi.
 
 Connect SDA/SCL to BCM 2/3 and GND to Pi ground. Power the breakout as
 specified by its manufacturer, enable I2C, and install smbus2.

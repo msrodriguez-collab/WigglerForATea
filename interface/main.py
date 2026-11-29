@@ -1,9 +1,9 @@
 from components.pca9685 import PCA9685
 
-from components.a4998_stepper import A4988_Double_Stepper
-from components.mcp9808_mod import mcp9808
-from components.HCSR04_mod import HCSR04
-from components.nau7802_mod import NAU7802
+from components.a4988_stepper import A4988_Double_Stepper
+from components.hcsr04 import HCSR04
+from components.mcp9808 import mcp9808
+from components.nau7802 import NAU7802
 from interface.cashier import Cashier
 import time
 
@@ -137,13 +137,8 @@ armclaw.set_angle(0)
 time.sleep(0.5)  # Give some time for the servos to reach their initial positions
 
 
-#Identify when customer is close (40 cm)
-customerclose = False
-while customerclose == False:
-    distance = ultrasonic_sensor.echo()
-    if distance <= 0.4:
-        customerclose = True
-    time.sleep(0.1)
+# Wait until a customer is within 40 cm.
+ultrasonic_sensor.wait_for_presence(max_distance=0.4)
 
 cashier.speak("Cashier: Hello! Welcome to the boba stand.")
 flavor = cashier.get_flavor()
