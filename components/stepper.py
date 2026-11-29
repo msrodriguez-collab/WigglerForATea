@@ -1,28 +1,19 @@
+"""
+We made our own board that combines two A4988's
+7 pins needed
+- V_motor (~6-10)
+- V_logic (3.3)
+- Gnd
+- Dir (shared)
+- Step 1
+- Step 2
+- En (shared)
+"""
+
 import RPi.GPIO as GPIO
 import time
+
 GPIO.setmode(GPIO.BCM)
-class A4988_Stepper:
-    def __init__(self,DIR, STEP, slp):
-        GPIO.setup(DIR, GPIO.OUT)
-        GPIO.setup(STEP, GPIO.OUT)
-        GPIO.setup(slp, GPIO.OUT)
-
-        self.DIR = DIR
-        self.STEP = STEP
-        self.slp = slp
-
-        GPIO.output(self.slp, 0)
-
-    def step(self):
-        GPIO.output(self.STEP, 1)
-        time.sleep(1e-6)
-        GPIO.output(self.STEP, 0)
-
-    def change_dir(self, val):
-        GPIO.output(self.DIR, val)
-    
-    def off(self):
-        GPIO.output(self.slp, 0)
 
 class A4988_Double_Stepper:
     def __init__(self, DIR, STEP1, STEP2, EN):
@@ -58,8 +49,7 @@ class A4988_Double_Stepper:
     def on(self):
         GPIO.output(self.EN, 0)
 
-
-if __name__ == "__main__":
+def test_double():
     myserv = A4988_Double_Stepper(17, 27, 23, 24)
     delay = 0.001
     MICROSTEPS = 16
@@ -101,3 +91,6 @@ if __name__ == "__main__":
     myserv.off()
 
     GPIO.cleanup()
+
+if __name__ == "__main__":
+    test_double()

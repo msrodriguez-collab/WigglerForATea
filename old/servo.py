@@ -1,6 +1,5 @@
 from rpi_hardware_pwm import HardwarePWM
 
-
 class Servo:
     def __init__(self, pwm_channel, hz=50):
         self.pwm_channel = pwm_channel

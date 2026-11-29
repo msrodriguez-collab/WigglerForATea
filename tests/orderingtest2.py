@@ -1,4 +1,4 @@
-from components.cashier import Cashier
+from interface.cashier import Cashier
 
 cashier = Cashier()
 cashier.flavor()

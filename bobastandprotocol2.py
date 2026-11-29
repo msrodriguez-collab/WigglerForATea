@@ -1,12 +1,14 @@
-from components.pca9685 import PCA9685Board
-from components.pca9685_servo import PCA9685Servo
+from components.pca9685 import (
+    PCA9685,
+    PCA9685LEDAndMotorBoard,
+    PCA9685Servo,
+)
 from components.recordingsound import I2SMicrophoneRecorder, SpeechToTextConverter
-from components.leddriver import colorduty
 from components.stepper import A4988_Double_Stepper
 from components.mcp9808_mod import mcp9808
 from components.HCSR04_mod import HCSR04
 from components.nau7802_mod import NAU7802
-from components.cashier import Cashier
+from interface.cashier import Cashier
 import time
 
 # -- Pi Pin Configuration --
@@ -96,8 +98,18 @@ coloryellow = 0xFFD900
 
 stepper = A4988_Double_Stepper(DIR, TURNTABLE, AUGER, ENABLE)
 ultrasonic_sensor = HCSR04()
-led_motorboard = PCA9685Board(frequency=1000)
-servoboard = PCA9685Board(address=0x41)
+
+led_motor_board = PCA9685LEDAndMotorBoard()
+
+flavor_led     = led_motor_board.put_led(RED1, GREEN1, BLUE1)
+indicator_led  = led_motor_board.put_led(RED2, GREEN2, BLUE2)
+
+milk_pump      = led_motor_board.put_motor(MILK_PUMP)
+matcha_pump    = led_motor_board.put_motor(MATCHA_PUMP)
+taro_pump      = led_motor_board.put_motor(TARO_PUMP)
+stirring_motor = led_motor_board.put_motor(STIRRING_MOTOR)
+
+servoboard = PCA9685(address=0x41)
 stirringservo = PCA9685Servo(servoboard, channel=0)
 armpivot = PCA9685Servo(servoboard, channel=1)
 armelbow = PCA9685Servo(servoboard, channel=2)
@@ -113,6 +125,7 @@ armelbow.set_angle(0)
 armclaw.set_angle(0)
 time.sleep(0.5)  # Give some time for the servos to reach their initial positions
 #Identify when customer is close (40 cm)
+
 customerclose = False
 while customerclose == False:
     distance = ultrasonic_sensor.echo()
@@ -129,20 +142,14 @@ cashier.speak("Please wait while we prepare your order.")
 # Prepare the boba order based on flavor and amount
 #setting flavor LED based on the chosen flavor
 if flavor == "taro":
-    red, green, blue = colorduty(colorpurp)
+    flavor_led.set_color(colorpurp)
 elif flavor == "matcha":
-    red, green, blue = colorduty(colorgreen)
+    flavor_led.set_color(colorgreen)
 elif flavor == "milk":
-    red, green, blue = colorduty(colorwhite)
-
-led_motorboard.set_pwm(RED1, red*65535/100)
-led_motorboard.set_pwm(GREEN1, green*65535/100)
-led_motorboard.set_pwm(BLUE1, blue*65535/100)
+    flavor_led.set_color(colorwhite)
 
 #setting second LED to red to indicate progress
-led_motorboard.set_pwm(RED2, 65535)
-led_motorboard.set_pwm(GREEN2, 0)
-led_motorboard.set_pwm(BLUE2, 0)
+indicator_led.set_color(colorred)
 
 #turning turntable 90 degrees to boba auger
 for _ in range(800):
@@ -170,26 +177,23 @@ for _ in range(800):
 
 #dispensing drink
 if flavor == "taro":
-    led_motorboard.set_pwm(TARO_PUMP, 65535)
+    taro_pump.set_speed(100)
     time.sleep(10)
 elif flavor == "matcha":
-    led_motorboard.set_pwm(MATCHA_PUMP, 65535)
+    matcha_pump.set_speed(100)
     time.sleep(10)
 elif flavor == "milk":
-    led_motorboard.set_pwm(MILK_PUMP, 65535)
+    milk_pump.set_speed(100)
     time.sleep(10)
 
 #Note: using a simple timer for now. We will need to change this to instead detect weight from the load cell.
 #turning off all pumps after dispensing
-led_motorboard.set_pwm(TARO_PUMP, 0)
-led_motorboard.set_pwm(MATCHA_PUMP, 0)
-led_motorboard.set_pwm(MILK_PUMP, 0)
+taro_pump.set_speed(0)
+matcha_pump.set_speed(0)
+milk_pump.set_speed(0)
 
 #turning indicator LED yellow 
-red, green, blue = colorduty(coloryellow)
-led_motorboard.set_pwm(RED2, red*65535/100)
-led_motorboard.set_pwm(GREEN2, green*65535/100)
-led_motorboard.set_pwm(BLUE2, blue*65535/100)
+indicator_led.set_color(coloryellow)
 #turning turntable 90 degrees to the next position
 for _ in range(800):
     stepper.step1()
@@ -198,9 +202,9 @@ for _ in range(800):
 stirringservo.set_angle(90)  # Adjust this angle as needed to lower the arm
 time.sleep(0.5)  # Give some time for the servo to reach the lowered position
 #stirring the drink
-led_motorboard.set_duty_cycle(STIRRING_MOTOR, 32767)
+stirring_motor.set_speed(50)
 time.sleep(5)  # Stir for 5 seconds
-led_motorboard.set_duty_cycle(STIRRING_MOTOR, 0)  # Stop stirring
+stirring_motor.set_speed(0)  # Stop stirring
 
 #after this, we need to implement code to move the arm as needed
 #during this process, we should take a temperature reading and give a warning if needed
