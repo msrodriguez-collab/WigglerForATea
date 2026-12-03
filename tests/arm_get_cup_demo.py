@@ -22,7 +22,16 @@ from arm_path_plans import make_right_pocket_pickup_plan
 
 def main():
     geometry = ArmGeometry()
-    poses, cup, retreat, clearance, _ = make_right_pocket_pickup_plan(geometry)
+    (
+        poses,
+        cup,
+        extended_pose,
+        contracted_pose,
+        _,
+        _,
+    ) = make_right_pocket_pickup_plan(geometry)
+    _, extended_hand = forward_kinematics(*extended_pose, geometry)
+    _, contracted_hand = forward_kinematics(*contracted_pose, geometry)
     poses.extend([poses[-1]] * 12)
     frames = []
     for shoulder, elbow in poses:
@@ -33,7 +42,7 @@ def main():
 
     figure, axes = plt.subplots(figsize=(8, 8))
     axes.set_title(
-        "Right-pocket pickup: sweep below obstacle, enter, then pull out\n"
+        "Right-pocket pickup: approach, extend to pull out, release, then contract\n"
         "Simulation only — obstacle and wire clearances are estimates"
     )
     axes.axvspan(-5, geometry.minimum_hand_x_inches, color="tab:red", alpha=0.08)
@@ -80,12 +89,12 @@ def main():
         label="Cup / pocket target",
     )
     axes.scatter(
-        [retreat[0], clearance[0]],
-        [retreat[1], clearance[1]],
+        [extended_hand[0], contracted_hand[0]],
+        [extended_hand[1], contracted_hand[1]],
         marker="x",
         s=65,
         color="tab:green",
-        label="Pull-out and clear positions",
+        label="Extended release and contracted positions",
     )
 
     upper_line, = axes.plot([], [], color="tab:blue", linewidth=5, marker="o")

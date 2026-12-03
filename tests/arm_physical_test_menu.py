@@ -19,8 +19,8 @@ from components.cup_arm import solve_path
 
 
 FRAME_DELAY_SECONDS = 0.07
-GRIPPER_CLOSED_COMMAND_DEG = 10.0
-GRIPPER_OPEN_COMMAND_DEG = 90.0
+GRIPPER_CLOSED_COMMAND_DEG = 80.0
+GRIPPER_OPEN_COMMAND_DEG = 0.0
 
 
 def _confirm(message):
@@ -33,7 +33,7 @@ def _select_test():
     print("\nCup arm physical tests")
     print("1. Check shoulder, elbow, and gripper directions (10 degrees)")
     print("2. Move the cup straight toward the base, then back out")
-    print("3. Right-pocket cup pickup and pull-out")
+    print("3. Right-pocket pickup, extend, release, then contract")
     print("4. Exit")
     while True:
         selection = input("Select a test number: ").strip()
@@ -72,9 +72,14 @@ def _run_base_inward_test(arm):
 
 
 def _run_right_pocket_pickup(arm):
-    poses, cup, retreat, clearance, cup_pose = make_right_pocket_pickup_plan(
-        arm.geometry
-    )
+    (
+        poses,
+        cup,
+        extended_pose,
+        contracted_pose,
+        cup_pose,
+        release_index,
+    ) = make_right_pocket_pickup_plan(arm.geometry)
     cup_index = next(
         index
         for index, pose in enumerate(poses)
@@ -82,16 +87,14 @@ def _run_right_pocket_pickup(arm):
         and math.isclose(pose[1], cup_pose[1], abs_tol=1e-6)
     )
 
+    print(f"Target {cup}; extended pose {extended_pose}; contracted pose {contracted_pose}.")
     print(
-        f"Target {cup}; pull-out waypoint {retreat}; final clearance {clearance}."
+        "Gripper commands: open 0 degrees, closed 80 degrees "
+        "(estimated physical travel: 0 to about 53 degrees)."
     )
     print(
-        "Gripper commands: closed 10 degrees, open 90 degrees "
-        "(estimated physical travel: about 7 to 60 degrees)."
-    )
-    print(
-        "This physical route uses the same IK-checked path as the pickup "
-        "simulation. Obstacle and wire clearances are estimates."
+        "The route approaches the cup, straightens to pull it out, releases "
+        "it, then contracts. Obstacle and wire clearances are estimates."
     )
     _confirm(
         "Use a lightweight test cup; place it at the target, verify the arm "
@@ -105,17 +108,19 @@ def _run_right_pocket_pickup(arm):
         if index == cup_index:
             _confirm(
                 "The gripper is at the cup. Confirm alignment and keep hands "
-                "clear; Enter will close it using your verified angle"
+                "clear; Enter will close it to command 80 degrees"
             )
             arm.set_gripper_servo_position(GRIPPER_CLOSED_COMMAND_DEG)
             time.sleep(0.5)
-
-    _confirm(
-        "The arm reached the pull-out clearance. Support the cup; Enter will "
-        "open the gripper"
-    )
-    arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
-    _confirm("Remove the cup and support the arm before stopping servo outputs")
+        if index == release_index:
+            _confirm(
+                "The arm has straightened to pull the cup out. Ensure it is "
+                "over a safe set-down spot; Enter will release it"
+            )
+            arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
+            time.sleep(0.5)
+            _confirm("The cup is released; press Enter to contract the arm")
+    print("Cup released; arm contracted to the final pose.")
 
 
 def main():

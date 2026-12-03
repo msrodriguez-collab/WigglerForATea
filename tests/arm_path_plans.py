@@ -25,32 +25,21 @@ def interpolate_joint_segment(start, end, frame_count=24):
 
 def make_right_pocket_pickup_plan(geometry):
     cup = (18.0, 14.0)
-    retreat = (17.0, 14.0)
-    clearance = (16.0, 14.0)
+    extended_pose = (-45.0, -10.0)
+    contracted_pose = (-45.0, -60.0)
     cup_solution = next(
         solution
         for solution in inverse_kinematics(cup, geometry).usable_solutions
         if solution.elbow_branch == -1
     )
-    retreat_solution = next(
-        solution
-        for solution in inverse_kinematics(retreat, geometry).usable_solutions
-        if solution.elbow_branch == -1
-    )
-    clearance_solution = next(
-        solution
-        for solution in inverse_kinematics(clearance, geometry).usable_solutions
-        if solution.elbow_branch == -1
-    )
-
     waypoints = (
         (0.0, 0.0),
         (5.0, -5.0),
         (5.0, -60.0),
         (-34.0, -60.0),
         (cup_solution.shoulder_deg, cup_solution.elbow_deg),
-        (retreat_solution.shoulder_deg, retreat_solution.elbow_deg),
-        (clearance_solution.shoulder_deg, clearance_solution.elbow_deg),
+        extended_pose,
+        contracted_pose,
     )
     poses = []
     for start, end in zip(waypoints, waypoints[1:]):
@@ -71,7 +60,13 @@ def make_right_pocket_pickup_plan(geometry):
             )
 
     cup_pose = (cup_solution.shoulder_deg, cup_solution.elbow_deg)
-    return poses, cup, retreat, clearance, cup_pose
+    extended_index = next(
+        index
+        for index, pose in enumerate(poses)
+        if math.isclose(pose[0], extended_pose[0], abs_tol=1e-6)
+        and math.isclose(pose[1], extended_pose[1], abs_tol=1e-6)
+    )
+    return poses, cup, extended_pose, contracted_pose, cup_pose, extended_index
 
 
 def make_base_inward_path(geometry, point_count=31):

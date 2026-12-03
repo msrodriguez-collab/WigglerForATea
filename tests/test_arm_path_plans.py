@@ -14,7 +14,6 @@ from arm_path_plans import make_base_inward_path, make_right_pocket_pickup_plan
 from components.cup_arm import (
     ArmGeometry,
     forward_kinematics,
-    inverse_kinematics,
     solve_path,
 )
 
@@ -45,24 +44,30 @@ class ArmPathPlanTests(unittest.TestCase):
 
     def test_right_pocket_plan_includes_reach_grab_and_pullout_poses(self):
         geometry = ArmGeometry()
-        poses, cup, retreat, clearance, cup_pose = make_right_pocket_pickup_plan(
-            geometry
-        )
+        (
+            poses,
+            cup,
+            extended_pose,
+            contracted_pose,
+            cup_pose,
+            release_index,
+        ) = make_right_pocket_pickup_plan(geometry)
 
         self.assertEqual(cup, (18.0, 14.0))
-        self.assertEqual(retreat, (17.0, 14.0))
-        self.assertEqual(clearance, (16.0, 14.0))
+        self.assertEqual(extended_pose, (-45.0, -10.0))
+        self.assertEqual(contracted_pose, (-45.0, -60.0))
         self.assertEqual(poses[0], (0.0, 0.0))
         self.assertIn(cup_pose, poses)
-        clearance_solution = next(
-            solution
-            for solution in inverse_kinematics(clearance, geometry).usable_solutions
-            if solution.elbow_branch == -1
-        )
-        self.assertEqual(
-            poses[-1],
-            (clearance_solution.shoulder_deg, clearance_solution.elbow_deg),
-        )
+        cup_index = poses.index(cup_pose)
+        self.assertLess(cup_index, release_index)
+        self.assertEqual(poses[release_index], extended_pose)
+        self.assertEqual(poses[-1], contracted_pose)
+
+        _, cup_hand = forward_kinematics(*cup_pose, geometry)
+        _, extended_hand = forward_kinematics(*extended_pose, geometry)
+        _, contracted_hand = forward_kinematics(*contracted_pose, geometry)
+        self.assertGreater(math.hypot(*extended_hand), math.hypot(*cup_hand))
+        self.assertLess(math.hypot(*contracted_hand), math.hypot(*extended_hand))
 
 
 if __name__ == "__main__":
