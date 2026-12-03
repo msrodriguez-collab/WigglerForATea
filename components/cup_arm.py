@@ -1,76 +1,566 @@
-import time
+"""Planar cup-arm kinematics and PCA9685 control.
 
-from servo import Servo
+Coordinates are viewed from above: the shoulder is (0, 0), +Y is forward,
+and +X is right. Geometric joint angles are relative to the straight pose;
+counterclockwise is positive and clockwise is negative. At (0, 0), both links
+are straight and point along +Y.
+
+Link lengths default to rough 12-inch estimates. The hand must remain right
+of X=-2 inches, and the elbow is kept left of the hand. A small circular
+obstacle is approximated at (10, 20) inches, with a configurable radius. A
+separate configurable upper-left keepout approximates wire stiffness; neither
+shape is a measured physical boundary.
+
+Observed servo behavior: a shorter pulse turns the output counterclockwise
+when viewed from the horn side. The shoulder and gripper horns face up, while
+the elbow horn faces down. Therefore positive geometric shoulder angles use
+decreasing servo commands, and positive geometric elbow angles use increasing
+servo commands. These signs are based on the observed mounting, not a universal
+servo convention.
+"""
+
+from dataclasses import dataclass
+import math
+import time
+from typing import Optional, Sequence, Tuple
+
+
+Point = Tuple[float, float]
+JointLimits = Tuple[Tuple[float, float], Tuple[float, float]]
+
+
+@dataclass(frozen=True)
+class ArmGeometry:
+    upper_link_inches: float = 12.0
+    forearm_inches: float = 12.0
+    minimum_hand_x_inches: float = -2.0
+    obstacle_center: Optional[Point] = (10.0, 20.0)
+    obstacle_radius_inches: float = 1.5
+    upper_left_wire_center: Optional[Point] = (-4.0, 20.0)
+    upper_left_wire_radius_inches: float = 2.0
+
+    def __post_init__(self):
+        values = (
+            self.upper_link_inches,
+            self.forearm_inches,
+            self.minimum_hand_x_inches,
+            self.obstacle_radius_inches,
+            self.upper_left_wire_radius_inches,
+        )
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("Arm geometry values must be finite")
+        if self.upper_link_inches <= 0 or self.forearm_inches <= 0:
+            raise ValueError("Arm link lengths must be positive")
+        if self.obstacle_radius_inches < 0:
+            raise ValueError("Obstacle radius must not be negative")
+        if self.upper_left_wire_radius_inches < 0:
+            raise ValueError("Wire keepout radius must not be negative")
+        for center, name in (
+            (self.obstacle_center, "obstacle center"),
+            (self.upper_left_wire_center, "upper-left wire center"),
+        ):
+            if center is not None and (
+                len(center) != 2 or not all(math.isfinite(value) for value in center)
+            ):
+                raise ValueError(f"{name} must contain two finite coordinates")
+
+
+DEFAULT_GEOMETRY = ArmGeometry()
+DEFAULT_JOINT_LIMITS: JointLimits = ((-90.0, 90.0), (-90.0, 90.0))
+
+
+@dataclass(frozen=True)
+class IKSolution:
+    shoulder_deg: float
+    elbow_deg: float
+    elbow_position: Point
+    hand_position: Point
+    elbow_branch: int
+    rejection_reasons: Tuple[str, ...] = ()
+
+    @property
+    def usable(self) -> bool:
+        return not self.rejection_reasons
+
+
+@dataclass(frozen=True)
+class IKResult:
+    target: Point
+    solutions: Tuple[IKSolution, ...]
+    infinitely_many_solutions: bool = False
+
+    @property
+    def mathematical_solution_count(self):
+        if self.infinitely_many_solutions:
+            return math.inf
+        return len(self.solutions)
+
+    @property
+    def usable_solutions(self) -> Tuple[IKSolution, ...]:
+        return tuple(solution for solution in self.solutions if solution.usable)
+
+
+def forward_kinematics(
+    shoulder_deg: float,
+    elbow_deg: float,
+    geometry: ArmGeometry = DEFAULT_GEOMETRY,
+) -> Tuple[Point, Point]:
+    """Return elbow and hand XY positions for geometric joint angles."""
+    _require_finite(shoulder_deg, "shoulder angle")
+    _require_finite(elbow_deg, "elbow angle")
+
+    shoulder = math.radians(shoulder_deg)
+    elbow = math.radians(elbow_deg)
+    elbow_position = (
+        -geometry.upper_link_inches * math.sin(shoulder),
+        geometry.upper_link_inches * math.cos(shoulder),
+    )
+    hand_heading = shoulder + elbow
+    hand_position = (
+        elbow_position[0] - geometry.forearm_inches * math.sin(hand_heading),
+        elbow_position[1] + geometry.forearm_inches * math.cos(hand_heading),
+    )
+    return elbow_position, hand_position
+
+
+def inverse_kinematics(
+    target: Point,
+    geometry: ArmGeometry = DEFAULT_GEOMETRY,
+    joint_limits: JointLimits = DEFAULT_JOINT_LIMITS,
+) -> IKResult:
+    """Return both mathematical IK branches and mark branches violating limits.
+
+    Geometric angles are positive counterclockwise from the straight-ahead
+    direction. A typical reachable target has two solutions: elbow branches
+    with positive and negative relative elbow angles. The robot's joint limits,
+    left table edge, and simplified right-side obstacle mark unusable branches.
+    """
+    if len(target) != 2:
+        raise ValueError("target must contain X and Y coordinates")
+    x, y = target
+    _require_finite(x, "target X")
+    _require_finite(y, "target Y")
+    _validate_joint_limits(joint_limits)
+
+    upper = geometry.upper_link_inches
+    forearm = geometry.forearm_inches
+    distance = math.hypot(x, y)
+    tolerance = 1e-9
+    if distance > upper + forearm + tolerance:
+        return IKResult((x, y), ())
+    if distance < abs(upper - forearm) - tolerance:
+        return IKResult((x, y), ())
+    if distance <= tolerance and math.isclose(upper, forearm, abs_tol=tolerance):
+        return IKResult((x, y), (), infinitely_many_solutions=True)
+
+    cosine_elbow = (
+        distance * distance - upper * upper - forearm * forearm
+    ) / (2 * upper * forearm)
+    cosine_elbow = max(-1.0, min(1.0, cosine_elbow))
+    elbow_magnitude = math.acos(cosine_elbow)
+
+    candidates = []
+    for branch in (1, -1):
+        elbow_angle = branch * elbow_magnitude
+        shoulder_heading = math.atan2(y, x) - math.atan2(
+            forearm * math.sin(elbow_angle),
+            upper + forearm * math.cos(elbow_angle),
+        )
+        shoulder_angle = _normalize_degrees(
+            math.degrees(shoulder_heading) - 90.0
+        )
+        elbow_deg = math.degrees(elbow_angle)
+        elbow_position, hand_position = forward_kinematics(
+            shoulder_angle, elbow_deg, geometry
+        )
+        reasons = _rejection_reasons(
+            shoulder_angle,
+            elbow_deg,
+            elbow_position,
+            hand_position,
+            geometry,
+            joint_limits,
+        )
+        candidate = IKSolution(
+            shoulder_deg=shoulder_angle,
+            elbow_deg=elbow_deg,
+            elbow_position=elbow_position,
+            hand_position=hand_position,
+            elbow_branch=branch,
+            rejection_reasons=reasons,
+        )
+        if not any(_same_configuration(candidate, old) for old in candidates):
+            candidates.append(candidate)
+
+    return IKResult((x, y), tuple(candidates))
+
+
+def parabolic_path(
+    start: Point,
+    target: Point,
+    point_count: int = 60,
+    upward_bow_inches: float = 2.0,
+) -> Tuple[Point, ...]:
+    """Create a quadratic arc that bows toward +Y between two hand positions."""
+    if point_count < 2:
+        raise ValueError("point_count must be at least 2")
+    for value, name in (
+        (start[0], "start X"),
+        (start[1], "start Y"),
+        (target[0], "target X"),
+        (target[1], "target Y"),
+        (upward_bow_inches, "upward bow"),
+    ):
+        _require_finite(value, name)
+
+    points = []
+    for index in range(point_count):
+        fraction = index / (point_count - 1)
+        x = start[0] + (target[0] - start[0]) * fraction
+        y = (
+            start[1]
+            + (target[1] - start[1]) * fraction
+            + 4 * upward_bow_inches * fraction * (1 - fraction)
+        )
+        points.append((x, y))
+    return tuple(points)
+
+
+def circular_path(
+    center: Point,
+    radius_inches: float = 1.0,
+    point_count: int = 48,
+    clockwise: bool = True,
+) -> Tuple[Point, ...]:
+    """Create a small closed XY circle, clockwise by default."""
+    if point_count < 3:
+        raise ValueError("point_count must be at least 3")
+    if radius_inches <= 0 or not math.isfinite(radius_inches):
+        raise ValueError("radius_inches must be finite and positive")
+    _require_finite(center[0], "circle center X")
+    _require_finite(center[1], "circle center Y")
+    direction = -1 if clockwise else 1
+    return tuple(
+        (
+            center[0] + radius_inches * math.cos(direction * 2 * math.pi * index / point_count),
+            center[1] + radius_inches * math.sin(direction * 2 * math.pi * index / point_count),
+        )
+        for index in range(point_count + 1)
+    )
+
+
+def solve_path(
+    points: Sequence[Point],
+    geometry: ArmGeometry = DEFAULT_GEOMETRY,
+    joint_limits: JointLimits = DEFAULT_JOINT_LIMITS,
+    preferred_elbow_branch: int = -1,
+) -> Tuple[IKSolution, ...]:
+    """Choose a continuous usable IK branch for each sampled hand position."""
+    if preferred_elbow_branch not in (-1, 1):
+        raise ValueError("preferred_elbow_branch must be -1 or 1")
+
+    chosen = []
+    previous = None
+    for index, point in enumerate(points):
+        result = inverse_kinematics(point, geometry, joint_limits)
+        options = result.usable_solutions
+        if not options:
+            raise ValueError(
+                f"Path point {index} at {point} has no usable IK solution"
+            )
+
+        if previous is None:
+            solution = min(
+                options,
+                key=lambda option: (
+                    option.elbow_branch != preferred_elbow_branch,
+                    abs(option.shoulder_deg) + abs(option.elbow_deg),
+                ),
+            )
+        else:
+            solution = min(
+                options,
+                key=lambda option: (
+                    abs(option.shoulder_deg - previous.shoulder_deg)
+                    + abs(option.elbow_deg - previous.elbow_deg),
+                    option.elbow_branch != preferred_elbow_branch,
+                ),
+            )
+        chosen.append(solution)
+        previous = solution
+    return tuple(chosen)
 
 
 class CupArm:
-    def __init__(self, shoulder_pin, arm_pin, gripper_pin):
-        self.shoulder = Servo(shoulder_pin)
-        self.arm = Servo(arm_pin)
-        self.gripper = Servo(gripper_pin)
+    """Control a two-link planar arm and its independent gripper servo.
 
-        self.shoulder_angle = 90
-        self.arm_angle = 90
-        self.gripper_angle = 90
+    The given PCA9685 remains caller-owned; cleanup stops this arm's channels
+    but does not deinitialize a PCA board that may be shared by other devices.
+    """
 
-        self.set_joint_angles(shoulder=90, arm=90, gripper=90)
+    def __init__(
+        self,
+        pca,
+        shoulder_channel: int = 13,
+        elbow_channel: int = 14,
+        gripper_channel: int = 15,
+        geometry: ArmGeometry = DEFAULT_GEOMETRY,
+        joint_limits: JointLimits = DEFAULT_JOINT_LIMITS,
+        servo_angle_limit_deg: float = 90.0,
+        min_pulse_us: float = 1000.0,
+        max_pulse_us: float = 2000.0,
+    ):
+        if pca.frequency != 50:
+            raise ValueError("CupArm servos require a PCA9685 frequency of 50 Hz")
+        channels = (shoulder_channel, elbow_channel, gripper_channel)
+        if any(not 0 <= channel < 16 for channel in channels):
+            raise ValueError("PCA9685 channel must be between 0 and 15")
+        if len(set(channels)) != len(channels):
+            raise ValueError("CupArm servos must use distinct PCA9685 channels")
+        _require_finite(servo_angle_limit_deg, "servo angle limit")
+        _require_finite(min_pulse_us, "minimum pulse width")
+        _require_finite(max_pulse_us, "maximum pulse width")
+        if servo_angle_limit_deg <= 0:
+            raise ValueError("servo_angle_limit_deg must be positive")
+        if min_pulse_us <= 0 or min_pulse_us >= max_pulse_us:
+            raise ValueError("Pulse widths must be positive and increasing")
+        _validate_joint_limits(joint_limits)
+        for limits in joint_limits:
+            if limits[0] < -servo_angle_limit_deg or limits[1] > servo_angle_limit_deg:
+                raise ValueError(
+                    "Joint limits must fit within servo_angle_limit_deg"
+                )
 
-    def set_joint_angles(self, shoulder=None, arm=None, gripper=None):
-        if shoulder is not None:
-            self.shoulder_angle = shoulder
-        if arm is not None:
-            self.arm_angle = arm
-        if gripper is not None:
-            self.gripper_angle = gripper
+        from components.pca9685 import PCA9685Servo
 
-        self.shoulder.set_pos(self.shoulder_angle)
-        self.arm.set_pos(self.arm_angle)
-        self.gripper.set_pos(self.gripper_angle)
-
-    def move_slowly(self, shoulder=None, arm=None, gripper=None, step=1, delay=0.05):
-        targets = {
-            "shoulder": self.shoulder_angle if shoulder is None else shoulder,
-            "arm": self.arm_angle if arm is None else arm,
-            "gripper": self.gripper_angle if gripper is None else gripper,
+        self.pca = pca
+        self.geometry = geometry
+        self.joint_limits = joint_limits
+        self.shoulder_channel = shoulder_channel
+        self.elbow_channel = elbow_channel
+        self.gripper_channel = gripper_channel
+        servo_options = {
+            "min_angle": -servo_angle_limit_deg,
+            "max_angle": servo_angle_limit_deg,
+            "min_pulse_us": min_pulse_us,
+            "max_pulse_us": max_pulse_us,
         }
+        self.shoulder = PCA9685Servo(pca, shoulder_channel, **servo_options)
+        self.elbow = PCA9685Servo(pca, elbow_channel, **servo_options)
+        self.gripper = PCA9685Servo(pca, gripper_channel, **servo_options)
+        self.current_joint_angles: Optional[Tuple[float, float]] = None
 
-        for name, target in targets.items():
-            current = getattr(self, f"{name}_angle")
-            if current == target:
-                continue
+    def solve(self, target: Point) -> IKResult:
+        return inverse_kinematics(target, self.geometry, self.joint_limits)
 
-            direction = 1 if target > current else -1
-            for angle in range(current, target + direction, direction * step):
-                setattr(self, f"{name}_angle", angle)
-                getattr(self, name).set_pos(angle)
-                time.sleep(delay)
+    def set_joint_angles(self, shoulder_deg: float, elbow_deg: float) -> None:
+        _validate_requested_angles(
+            shoulder_deg, elbow_deg, self.geometry, self.joint_limits
+        )
+        self.shoulder.set_pos(-shoulder_deg)
+        self.elbow.set_pos(elbow_deg)
+        self.current_joint_angles = (shoulder_deg, elbow_deg)
 
-        self.shoulder_angle = targets["shoulder"]
-        self.arm_angle = targets["arm"]
-        self.gripper_angle = targets["gripper"]
+    def move_to(
+        self,
+        target: Point,
+        elbow_branch: Optional[int] = None,
+    ) -> IKSolution:
+        result = self.solve(target)
+        options = result.usable_solutions
+        if elbow_branch is not None:
+            if elbow_branch not in (-1, 1):
+                raise ValueError("elbow_branch must be -1 or 1")
+            options = tuple(
+                option for option in options if option.elbow_branch == elbow_branch
+            )
+        if not options:
+            raise ValueError(
+                f"Target {target} has no usable solution for the requested branch"
+            )
+        if len(options) > 1:
+            if self.current_joint_angles is None:
+                raise ValueError(
+                    f"Target {target} has multiple usable solutions; "
+                    "select elbow_branch=-1 or 1"
+                )
+            current_shoulder, current_elbow = self.current_joint_angles
+            solution = min(
+                options,
+                key=lambda option: (
+                    abs(option.shoulder_deg - current_shoulder)
+                    + abs(option.elbow_deg - current_elbow)
+                ),
+            )
+        else:
+            solution = options[0]
+        self.set_joint_angles(solution.shoulder_deg, solution.elbow_deg)
+        return solution
 
-    def open_gripper(self):
-        self.gripper.set_pos(30)
-        self.gripper_angle = 30
+    def move_along_path(
+        self,
+        points: Sequence[Point],
+        delay_s: float = 0.05,
+        preferred_elbow_branch: int = -1,
+    ) -> Tuple[IKSolution, ...]:
+        if not math.isfinite(delay_s) or delay_s < 0:
+            raise ValueError("delay_s must be finite and nonnegative")
+        plan = solve_path(
+            points,
+            self.geometry,
+            self.joint_limits,
+            preferred_elbow_branch,
+        )
+        for solution in plan:
+            self.set_joint_angles(solution.shoulder_deg, solution.elbow_deg)
+            if delay_s:
+                time.sleep(delay_s)
+        return plan
 
-    def close_gripper(self):
-        self.gripper.set_pos(120)
-        self.gripper_angle = 120
+    def set_gripper_servo_position(self, servo_angle: float) -> None:
+        """Set a calibrated servo-local angle; open/close angles remain unknown."""
+        _require_finite(servo_angle, "gripper servo angle")
+        if abs(servo_angle) > self.gripper.max_angle:
+            raise ValueError("Gripper servo angle exceeds configured servo range")
+        self.gripper.set_pos(servo_angle)
 
-    def reset(self):
-        self.set_joint_angles(shoulder=90, arm=90, gripper=90)
-
-    def cleanup(self):
+    def cleanup(self) -> None:
         self.shoulder.stop()
-        self.arm.stop()
+        self.elbow.stop()
         self.gripper.stop()
 
 
-if __name__ == "__main__":
-    # These are hardware PWM channels, not software GPIO PWM channels.
-    cup_arm = CupArm(2, 3, 4)
-    cup_arm.move_slowly(shoulder=40, arm=120, gripper=30, step=2, delay=0.05)
-    cup_arm.open_gripper()
-    cup_arm.close_gripper()
-    cup_arm.reset()
-    cup_arm.cleanup()
+def _validate_requested_angles(
+    shoulder_deg: float,
+    elbow_deg: float,
+    geometry: ArmGeometry,
+    joint_limits: JointLimits,
+) -> None:
+    _require_finite(shoulder_deg, "shoulder angle")
+    _require_finite(elbow_deg, "elbow angle")
+    _validate_joint_limits(joint_limits)
+    if not joint_limits[0][0] <= shoulder_deg <= joint_limits[0][1]:
+        raise ValueError("Shoulder angle exceeds configured limits")
+    if not joint_limits[1][0] <= elbow_deg <= joint_limits[1][1]:
+        raise ValueError("Elbow angle exceeds configured limits")
+    elbow_position, hand_position = forward_kinematics(
+        shoulder_deg, elbow_deg, geometry
+    )
+    reasons = _position_rejection_reasons(elbow_position, hand_position, geometry)
+    if reasons:
+        raise ValueError("; ".join(reasons))
+
+
+def _rejection_reasons(
+    shoulder_deg: float,
+    elbow_deg: float,
+    elbow_position: Point,
+    hand_position: Point,
+    geometry: ArmGeometry,
+    joint_limits: JointLimits,
+) -> Tuple[str, ...]:
+    reasons = []
+    epsilon = 1e-8
+    if not (
+        joint_limits[0][0] - epsilon
+        <= shoulder_deg
+        <= joint_limits[0][1] + epsilon
+    ):
+        reasons.append("shoulder angle outside configured limits")
+    if not (
+        joint_limits[1][0] - epsilon
+        <= elbow_deg
+        <= joint_limits[1][1] + epsilon
+    ):
+        reasons.append("elbow angle outside configured limits")
+    reasons.extend(_position_rejection_reasons(elbow_position, hand_position, geometry))
+    return tuple(reasons)
+
+
+def _position_rejection_reasons(
+    elbow_position: Point,
+    hand_position: Point,
+    geometry: ArmGeometry,
+) -> Tuple[str, ...]:
+    reasons = []
+    if hand_position[0] < geometry.minimum_hand_x_inches - 1e-8:
+        reasons.append("hand would cross the left table edge")
+    if elbow_position[0] > hand_position[0] + 1e-8:
+        reasons.append("elbow must remain left of the hand")
+    if geometry.obstacle_center is not None and any(
+        _segment_intersects_circle(start, end, geometry.obstacle_center, geometry.obstacle_radius_inches)
+        for start, end in (
+            ((0.0, 0.0), elbow_position),
+            (elbow_position, hand_position),
+        )
+    ):
+        reasons.append("arm would intersect the right-side obstacle")
+    if geometry.upper_left_wire_center is not None and any(
+        _segment_intersects_circle(
+            start,
+            end,
+            geometry.upper_left_wire_center,
+            geometry.upper_left_wire_radius_inches,
+        )
+        for start, end in (
+            ((0.0, 0.0), elbow_position),
+            (elbow_position, hand_position),
+        )
+    ):
+        reasons.append("arm would enter the upper-left wire keepout")
+    return tuple(reasons)
+
+
+def _segment_intersects_circle(
+    start: Point,
+    end: Point,
+    center: Point,
+    radius: float,
+) -> bool:
+    epsilon = 1e-8
+    segment_x = end[0] - start[0]
+    segment_y = end[1] - start[1]
+    length_squared = segment_x * segment_x + segment_y * segment_y
+    if length_squared <= epsilon:
+        closest = start
+    else:
+        fraction = (
+            (center[0] - start[0]) * segment_x
+            + (center[1] - start[1]) * segment_y
+        ) / length_squared
+        fraction = max(0.0, min(1.0, fraction))
+        closest = (
+            start[0] + fraction * segment_x,
+            start[1] + fraction * segment_y,
+        )
+    distance_squared = (closest[0] - center[0]) ** 2 + (
+        closest[1] - center[1]
+    ) ** 2
+    return distance_squared <= radius * radius + epsilon
+
+
+def _validate_joint_limits(joint_limits: JointLimits) -> None:
+    if len(joint_limits) != 2:
+        raise ValueError("joint_limits must contain shoulder and elbow ranges")
+    for minimum, maximum in joint_limits:
+        _require_finite(minimum, "joint minimum")
+        _require_finite(maximum, "joint maximum")
+        if minimum > maximum:
+            raise ValueError("Joint minimum must not exceed its maximum")
+
+
+def _require_finite(value: float, name: str) -> None:
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite")
+
+
+def _normalize_degrees(angle: float) -> float:
+    normalized = (angle + 180.0) % 360.0 - 180.0
+    return 180.0 if math.isclose(normalized, -180.0, abs_tol=1e-10) else normalized
+
+
+def _same_configuration(first: IKSolution, second: IKSolution) -> bool:
+    return (
+        abs(_normalize_degrees(first.shoulder_deg - second.shoulder_deg)) < 1e-7
+        and abs(_normalize_degrees(first.elbow_deg - second.elbow_deg)) < 1e-7
+    )
