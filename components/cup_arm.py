@@ -11,12 +11,14 @@ obstacle is approximated at (10, 20) inches, with a configurable radius. A
 separate configurable upper-left keepout approximates wire stiffness; neither
 shape is a measured physical boundary.
 
-Observed servo behavior: a shorter pulse turns the output counterclockwise
-when viewed from the horn side. The shoulder and gripper horns face up, while
-the elbow horn faces down. Therefore positive geometric shoulder angles use
-decreasing servo commands, and positive geometric elbow angles use increasing
-servo commands. These signs are based on the observed mounting, not a universal
-servo convention.
+Physical testing showed that the previous shoulder and elbow command signs
+made the arm move opposite to the planned path. Positive geometric shoulder
+angles now use increasing servo commands, while positive geometric elbow
+angles use decreasing servo commands. These mappings reflect this arm's
+observed motion, not a universal servo convention. The old 1000-2000 us
+calibration produced about 45 degrees of physical travel for a 90-degree
+command. The current 833.3-2166.7 us calibration estimates 60 degrees of
+physical travel for a real 60-degree angle, assuming a linear servo response.
 """
 
 from dataclasses import dataclass
@@ -66,7 +68,11 @@ class ArmGeometry:
 
 
 DEFAULT_GEOMETRY = ArmGeometry()
-DEFAULT_JOINT_LIMITS: JointLimits = ((-90.0, 90.0), (-90.0, 90.0))
+# A 500 us offset previously produced about 45 degrees; 667 us estimates 60.
+DEFAULT_JOINT_LIMITS: JointLimits = ((-60.0, 60.0), (-60.0, 60.0))
+DEFAULT_SERVO_ANGLE_LIMIT_DEG = 60.0
+DEFAULT_MIN_PULSE_US = 833.3333333333334
+DEFAULT_MAX_PULSE_US = 2166.6666666666665
 
 
 @dataclass(frozen=True)
@@ -306,9 +312,9 @@ class CupArm:
         gripper_channel: int = 15,
         geometry: ArmGeometry = DEFAULT_GEOMETRY,
         joint_limits: JointLimits = DEFAULT_JOINT_LIMITS,
-        servo_angle_limit_deg: float = 90.0,
-        min_pulse_us: float = 1000.0,
-        max_pulse_us: float = 2000.0,
+        servo_angle_limit_deg: float = DEFAULT_SERVO_ANGLE_LIMIT_DEG,
+        min_pulse_us: float = DEFAULT_MIN_PULSE_US,
+        max_pulse_us: float = DEFAULT_MAX_PULSE_US,
     ):
         if pca.frequency != 50:
             raise ValueError("CupArm servos require a PCA9685 frequency of 50 Hz")
@@ -357,8 +363,8 @@ class CupArm:
         _validate_requested_angles(
             shoulder_deg, elbow_deg, self.geometry, self.joint_limits
         )
-        self.shoulder.set_pos(-shoulder_deg)
-        self.elbow.set_pos(elbow_deg)
+        self.shoulder.set_pos(shoulder_deg)
+        self.elbow.set_pos(-elbow_deg)
         self.current_joint_angles = (shoulder_deg, elbow_deg)
 
     def move_to(

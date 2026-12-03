@@ -18,7 +18,7 @@ from arm_physical_test import run_direction_test
 from components.cup_arm import solve_path
 
 
-FRAME_DELAY_SECONDS = 0.08
+FRAME_DELAY_SECONDS = 0.07
 
 
 def _confirm(message):
@@ -69,7 +69,10 @@ def _run_base_inward_test(arm):
         f"Planned straight hand path: {points[0]} inches to {points[-1]} inches "
         f"and back ({len(points)} IK poses each way)."
     )
-    print("The default path is from 24 inches out to 18 inches from the base.")
+    print(
+        f"The default path is from {points[0][1]:g} inches out to "
+        f"{points[-1][1]:g} inches from the base."
+    )
     _confirm(
         "Unload the gripper, clear the whole path, and place the arm in its "
         "straight-forward zero pose"
@@ -80,7 +83,10 @@ def _run_base_inward_test(arm):
         "degrees. Moving inward now."
     )
     arm.move_along_path(points, delay_s=FRAME_DELAY_SECONDS)
-    _confirm("The hand should now be 18 inches from the base; check clearance")
+    _confirm(
+        f"The hand should now be {points[-1][1]:g} inches from the base; "
+        "check clearance"
+    )
     arm.move_along_path(tuple(reversed(points)), delay_s=FRAME_DELAY_SECONDS)
     print("Returned along the same straight path.")
 

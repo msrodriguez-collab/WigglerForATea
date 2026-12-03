@@ -163,7 +163,7 @@ def main():
         step_label.set_color("tab:green")
         angle_label.set_text(
             f"geometric S {shoulder:.1f}° / E {elbow_angle:.1f}°   "
-            f"PCA commands S {-shoulder:.1f}° / E {elbow_angle:.1f}° / "
+            f"PCA commands S {shoulder:.1f}° / E {-elbow_angle:.1f}° / "
             f"G {gripper_angle:.1f}°"
         )
         return (

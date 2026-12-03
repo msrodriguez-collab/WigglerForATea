@@ -25,8 +25,8 @@ def interpolate_joint_segment(start, end, frame_count=24):
 
 def make_right_pocket_pickup_plan(geometry):
     cup = (18.0, 14.0)
-    retreat = (15.0, 14.0)
-    clearance = (12.0, 16.0)
+    retreat = (17.0, 14.0)
+    clearance = (16.0, 14.0)
     cup_solution = next(
         solution
         for solution in inverse_kinematics(cup, geometry).usable_solutions
@@ -78,7 +78,7 @@ def make_base_inward_path(geometry, point_count=31):
     if point_count < 2:
         raise ValueError("point_count must be at least 2")
     start_radius = geometry.upper_link_inches + geometry.forearm_inches
-    end_radius = start_radius * 0.75
+    end_radius = start_radius * 0.9
     if end_radius <= abs(geometry.upper_link_inches - geometry.forearm_inches):
         raise ValueError("The inward path ends inside the reachable workspace")
 

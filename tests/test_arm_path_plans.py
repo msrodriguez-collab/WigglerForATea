@@ -26,7 +26,8 @@ class ArmPathPlanTests(unittest.TestCase):
         plan = solve_path(points, geometry, preferred_elbow_branch=-1)
 
         self.assertEqual(points[0], (0.0, 24.0))
-        self.assertEqual(points[-1], (0.0, 18.0))
+        self.assertEqual(points[-1][0], 0.0)
+        self.assertAlmostEqual(points[-1][1], 21.6)
         self.assertTrue(
             all(
                 math.hypot(*points[index + 1])
@@ -49,8 +50,8 @@ class ArmPathPlanTests(unittest.TestCase):
         )
 
         self.assertEqual(cup, (18.0, 14.0))
-        self.assertEqual(retreat, (15.0, 14.0))
-        self.assertEqual(clearance, (12.0, 16.0))
+        self.assertEqual(retreat, (17.0, 14.0))
+        self.assertEqual(clearance, (16.0, 14.0))
         self.assertEqual(poses[0], (0.0, 0.0))
         self.assertIn(cup_pose, poses)
         clearance_solution = next(

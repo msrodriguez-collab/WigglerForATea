@@ -1,7 +1,9 @@
 import math
 from pathlib import Path
 import sys
+from types import ModuleType, SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -10,12 +12,25 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from components.cup_arm import (
     ArmGeometry,
+    CupArm,
     circular_path,
     forward_kinematics,
     inverse_kinematics,
     parabolic_path,
     solve_path,
 )
+
+
+class _RecordingServo:
+    def __init__(self, pca, channel, **options):
+        self.angle = None
+        self.options = options
+
+    def set_pos(self, angle):
+        self.angle = angle
+
+    def stop(self):
+        pass
 
 
 class CupArmKinematicsTests(unittest.TestCase):
@@ -30,15 +45,29 @@ class CupArmKinematicsTests(unittest.TestCase):
         self.assertEqual(result.mathematical_solution_count, 1)
         self.assertEqual(len(result.usable_solutions), 1)
 
-    def test_target_has_two_usable_math_solutions_with_new_obstacle_location(self):
-        result = inverse_kinematics((12, 12))
+    def test_outer_target_has_one_usable_elbow_branch(self):
+        result = inverse_kinematics((0, 21.5))
 
         self.assertEqual(result.mathematical_solution_count, 2)
-        self.assertEqual(len(result.usable_solutions), 2)
+        self.assertEqual(len(result.usable_solutions), 1)
+        self.assertEqual(result.usable_solutions[0].elbow_branch, -1)
         self.assertTrue(
             all(
                 solution.elbow_position[0] <= solution.hand_position[0] + 1e-8
-                for solution in result.usable_solutions
+                for solution in result.solutions
+                if solution.usable
+            )
+        )
+
+    def test_sixty_degree_limit_rejects_tighter_folded_target(self):
+        result = inverse_kinematics((0, 20))
+
+        self.assertEqual(result.mathematical_solution_count, 2)
+        self.assertEqual(result.usable_solutions, ())
+        self.assertTrue(
+            all(
+                "elbow angle outside configured limits" in solution.rejection_reasons
+                for solution in result.solutions
             )
         )
 
@@ -93,7 +122,7 @@ class CupArmKinematicsTests(unittest.TestCase):
         self.assertTrue(math.isinf(folded.mathematical_solution_count))
 
     def test_small_circular_path_has_continuous_safe_ik(self):
-        points = circular_path((0, 20), radius_inches=1, point_count=48)
+        points = circular_path((0, 22.5), radius_inches=1, point_count=48)
         self.assertEqual(points[0], points[-1])
 
         plan = solve_path(points, preferred_elbow_branch=-1)
@@ -121,6 +150,26 @@ class CupArmKinematicsTests(unittest.TestCase):
             and math.isclose(solution.elbow_deg, expected[1], abs_tol=1e-7)
         ]
         self.assertEqual(len(matched), 1)
+
+    def test_joint_angles_use_observed_servo_directions(self):
+        fake_pca_module = ModuleType("components.pca9685")
+        fake_pca_module.PCA9685Servo = _RecordingServo
+        board = SimpleNamespace(frequency=50)
+
+        with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
+            arm = CupArm(board)
+            arm.set_joint_angles(10.0, -20.0)
+
+        self.assertEqual(arm.shoulder.angle, 10.0)
+        self.assertEqual(arm.elbow.angle, 20.0)
+        self.assertEqual(arm.gripper.options["min_angle"], -60.0)
+        self.assertEqual(arm.gripper.options["max_angle"], 60.0)
+        self.assertAlmostEqual(
+            arm.gripper.options["min_pulse_us"], 833.333333, places=6
+        )
+        self.assertAlmostEqual(
+            arm.gripper.options["max_pulse_us"], 2166.666667, places=6
+        )
 
 
 if __name__ == "__main__":

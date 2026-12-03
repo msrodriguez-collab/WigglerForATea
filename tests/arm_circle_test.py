@@ -21,7 +21,7 @@ from components.cup_arm import ArmGeometry, circular_path, solve_path
 
 def main():
     geometry = ArmGeometry()
-    center = (0.0, 20.0)
+    center = (0.0, 22.5)
     radius = 1.0
     hand_path = circular_path(center, radius, point_count=48, clockwise=True)
     plan = solve_path(hand_path, geometry, preferred_elbow_branch=-1)
