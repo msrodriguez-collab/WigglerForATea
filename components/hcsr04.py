@@ -53,6 +53,7 @@ class HCSR04:
             if distance <= max_distance:
                 return distance
             time.sleep(poll_interval)
-
+    def cleanup(self):
+        GPIO.cleanup()
 
 hcsr04 = HCSR04

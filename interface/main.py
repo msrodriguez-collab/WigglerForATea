@@ -5,6 +5,7 @@ from components.hcsr04 import HCSR04
 from components.mcp9808 import mcp9808
 from components.nau7802 import NAU7802
 from interface.cashier import Cashier
+from components.dwin_lcd import DwinLCD
 import time
 
 # -- Pi Pin Configuration --
@@ -66,6 +67,13 @@ import time
 #   Channel 1 -> Arm Pivot
 #   Channel 2 -> Arm Elbow
 #   Channel 3 -> Arm Claw
+#-- LCD Display (if used) --
+#   Uses UART - make sure this is enabled!
+#   PI BCM 14 (TX) -> LCD TX
+#   PI BCM 15 (RX) -> LCD RX
+#   Pi GND -> LCD GND
+#   Pi 5V -> LCD VCC
+
 
 #GPIO Pins
 TURNTABLE = 5
@@ -124,75 +132,102 @@ armclaw        = servoboard.add_servo(channel=3)
 #sensors
 ultrasonic_sensor = HCSR04()
 tempsensor = mcp9808()
-loadcell = NAU7802()
+scale = NAU7802()
 
+#lcd
+lcd = DwinLCD(port="/dev/serial0", timeout=1.0)
+lcd.connect()
+
+#scale calibration
+scale.tare()
+input("Place a known 100 g mass on the scale, then press Enter: ") #@TODO: Find a known weight in the lab for calibration
+scale.calibrate(100)
+print(scale.read_weight(), "g")
 
 cashier = Cashier()
+try:
 
-#@TODO: these should be adjusted based on where we need the servos to start
-stirring_servo.set_angle(0)
-armpivot.set_angle(0)
-armelbow.set_angle(0)
-armclaw.set_angle(0)
-time.sleep(0.5)  # Give some time for the servos to reach their initial positions
+    #@TODO: these should be adjusted based on where we need the servos to start
+    stirring_servo.set_angle(0)
+    armpivot.set_angle(0)
+    armelbow.set_angle(0)
+    armclaw.set_angle(0)
+    time.sleep(0.5)  # Give some time for the servos to reach their initial positions
 
 
-# Wait until a customer is within 40 cm.
-ultrasonic_sensor.wait_for_presence(max_distance=0.4)
+    # Wait until a customer is within 40 cm.
+    ultrasonic_sensor.wait_for_presence(max_distance=0.4)
 
-cashier.speak("Cashier: Hello! Welcome to the boba stand.")
-flavor = cashier.get_flavor()
-boba_amount = cashier.boba_amount()
-cashier.speak(f"You ordered {flavor} tea with {boba_amount} boba.")
-cashier.speak("Please wait while we prepare your order.")
+    lcd.show_welcome()
+    cashier.speak("Cashier: Hello! Welcome to the boba stand.")
+    lcd.show_flavor_menu()
+    flavor = cashier.get_flavor()
+    lcd.show_boba_menu()
+    boba_amount = cashier.boba_amount()
+    lcd.show_order_summary(flavor, boba_amount)
+    cashier.speak(f"You ordered {flavor} tea with {boba_amount} boba.")
+    cashier.speak("Please wait while we prepare your order.")
 
-# Prepare the boba order based on flavor and amount
+    # Prepare the boba order based on flavor and amount
 
-#Setting indicator leds
-flavor_led.set_color(colors[flavor])
-indicator_led.set_color(colors["red"])
+    #Setting indicator leds
+    flavor_led.set_color(colors[flavor])
+    indicator_led.set_color(colors["red"])
 
-#Turning turntable
-turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    #Turning turntable
+    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
-#turning auger based on boba amount
-auger_turns = boba_amount_converter[boba_amount]
-auger.turn(auger_turns, STEPPER_SPEED_DEGREES_PER_SECOND)
+    #turning auger based on boba amount
+    auger_turns = boba_amount_converter[boba_amount]
+    auger.turn(auger_turns, STEPPER_SPEED_DEGREES_PER_SECOND)
 
-#turning tunrtable 90 degrees to the next position
-turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    #turning tunrtable 90 degrees to the next position
+    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
-#dispensing drink
-if flavor == "taro":
-    taro_pump.set_speed(100)
-elif flavor == "matcha":
-    matcha_pump.set_speed(100)
-elif flavor == "milk":
-    milk_pump.set_speed(100)
+    #dispensing drink
+    if flavor == "taro":
+        taro_pump.set_speed(100)
+    elif flavor == "matcha":
+        matcha_pump.set_speed(100)
+    elif flavor == "milk":
+        milk_pump.set_speed(100)
 
-#@TODO fix this hardcoded duration
-time.sleep(10)
+    #@TODO fix this hardcoded duration
+    time.sleep(10)
 
-#Note: using a simple timer for now. We will need to change this to instead detect weight from the load cell.
-#turning off all pumps after dispensing
-taro_pump.set_speed(0)
-matcha_pump.set_speed(0)
-milk_pump.set_speed(0)
 
-#turning indicator LED yellow 
-indicator_led.set_color(colors["yellow"])
+    #Note: using a simple timer for now. We will need to change this to instead detect weight from the load cell.
+    #turning off all pumps after dispensing
+    taro_pump.set_speed(0)
+    matcha_pump.set_speed(0)
+    milk_pump.set_speed(0)
 
-#turning turntable 90 degrees to the next position
-turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    #turning indicator LED yellow 
+    indicator_led.set_color(colors["yellow"])
 
-#lowering stirring arm 
-stirring_servo.set_angle(90)  # Adjust this angle as needed to lower the arm
-time.sleep(0.5)  # Give some time for the servo to reach the lowered position
-#stirring the drink
-stirring_motor.set_speed(50)
-time.sleep(5)  # Stir for 5 seconds
-stirring_motor.set_speed(0)  # Stop stirring
+    #turning turntable 90 degrees to the next position
+    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
-#after this, we need to implement code to move the arm as needed
-#during this process, we should take a temperature reading and give a warning if needed
-#I will leave the specifics up to Michael
+    #lowering stirring arm 
+    stirring_servo.set_angle(90)  # Adjust this angle as needed to lower the arm
+    time.sleep(0.5)  # Give some time for the servo to reach the lowered position
+    #stirring the drink
+    stirring_motor.set_speed(50)
+    time.sleep(5)  # Stir for 5 seconds
+    stirring_motor.set_speed(0)  # Stop stirring
+
+    #after this, we need to implement code to move the arm as needed
+    #during this process, we should take a temperature reading and give a warning if needed
+    #I will leave the specifics up to Michael
+finally:
+    # Reset all servos to their initial positions
+    stirring_servo.set_angle(0)
+    armpivot.set_angle(0)
+    armelbow.set_angle(0)
+    armclaw.set_angle(0)
+    #cleanup 
+    ultrasonic_sensor.cleanup()
+    led_motor_board.cleanup()
+    servoboard.cleanup()
+    
+

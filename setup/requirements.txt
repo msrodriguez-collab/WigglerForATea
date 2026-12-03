@@ -7,7 +7,7 @@ PyAudio>=0.2.11  # SpeechRecognition microphone input in older scripts
 
 # Speech recognition and text-to-speech
 SpeechRecognition>=3.10.0
-google-cloud-speech>=2.16.0
+#google-cloud-speech>=2.16.0 #we didn't use this 
 vosk>=0.3.45
 pyttsx3
 

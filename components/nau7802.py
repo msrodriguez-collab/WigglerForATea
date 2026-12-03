@@ -14,6 +14,7 @@ For weight readings, tare the empty scale, then calibrate with a known mass:
         scale.cleanup()
 
 The calibration and tare are kept in memory, not saved across restarts.
+Note: This module was written by copilot.
 """
 
 import math
