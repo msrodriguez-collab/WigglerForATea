@@ -20,7 +20,7 @@ from components.cup_arm import solve_path
 
 FRAME_DELAY_SECONDS = 0.07
 GRIPPER_CLOSED_COMMAND_DEG = 80.0
-GRIPPER_OPEN_COMMAND_DEG = 0.0
+GRIPPER_OPEN_COMMAND_DEG = -50.0
 
 
 def _confirm(message):
@@ -76,7 +76,7 @@ def _run_right_pocket_pickup(arm):
         poses,
         cup,
         extended_pose,
-        contracted_pose,
+        retract_points,
         cup_pose,
         release_index,
     ) = make_right_pocket_pickup_plan(arm.geometry)
@@ -87,14 +87,15 @@ def _run_right_pocket_pickup(arm):
         and math.isclose(pose[1], cup_pose[1], abs_tol=1e-6)
     )
 
-    print(f"Target {cup}; extended pose {extended_pose}; contracted pose {contracted_pose}.")
+    print(f"Target {cup}; straightened pull-out pose {extended_pose}.")
     print(
-        "Gripper commands: open 0 degrees, closed 80 degrees "
-        "(estimated physical travel: 0 to about 53 degrees)."
+        "Gripper commands: open -50 degrees, closed 80 degrees "
+        "(estimated physical travel: about -33 to 53 degrees)."
     )
     print(
         "The route approaches the cup, straightens to pull it out, releases "
-        "it, then contracts. Obstacle and wire clearances are estimates."
+        "it, then moves left and backward toward the base. Obstacle and wire "
+        "clearances are estimates."
     )
     _confirm(
         "Use a lightweight test cup; place it at the target, verify the arm "
@@ -119,8 +120,12 @@ def _run_right_pocket_pickup(arm):
             )
             arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
             time.sleep(0.5)
-            _confirm("The cup is released; press Enter to contract the arm")
-    print("Cup released; arm contracted to the final pose.")
+            _confirm(
+                "The cup is released; press Enter to move left, then backward "
+                "toward the base"
+            )
+    arm.move_along_path(retract_points, delay_s=FRAME_DELAY_SECONDS)
+    print("Cup released; arm moved left and back toward the base.")
 
 
 def main():

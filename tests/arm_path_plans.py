@@ -23,15 +23,42 @@ def interpolate_joint_segment(start, end, frame_count=24):
     return frames
 
 
+def interpolate_hand_segment(start, end, point_count):
+    return tuple(
+        (
+            start[0] + (end[0] - start[0]) * index / point_count,
+            start[1] + (end[1] - start[1]) * index / point_count,
+        )
+        for index in range(point_count + 1)
+    )
+
+
 def make_right_pocket_pickup_plan(geometry):
     cup = (18.0, 14.0)
     extended_pose = (-45.0, -10.0)
-    contracted_pose = (-45.0, -60.0)
     cup_solution = next(
         solution
         for solution in inverse_kinematics(cup, geometry).usable_solutions
         if solution.elbow_branch == -1
     )
+    _, extended_hand = forward_kinematics(*extended_pose, geometry)
+    left_waypoint = (extended_hand[0] - 2.0, extended_hand[1])
+    baseward_waypoint = (left_waypoint[0], left_waypoint[1] - 1.5)
+    retract_points = interpolate_hand_segment(
+        extended_hand, left_waypoint, point_count=20
+    ) + interpolate_hand_segment(
+        left_waypoint, baseward_waypoint, point_count=15
+    )[1:]
+    retract_plan = solve_path(
+        retract_points, geometry, preferred_elbow_branch=-1
+    )
+    if not math.isclose(
+        retract_plan[0].shoulder_deg, extended_pose[0], abs_tol=1e-6
+    ) or not math.isclose(
+        retract_plan[0].elbow_deg, extended_pose[1], abs_tol=1e-6
+    ):
+        raise ValueError("Pull-out path does not start at the extended pose")
+
     waypoints = (
         (0.0, 0.0),
         (5.0, -5.0),
@@ -39,7 +66,6 @@ def make_right_pocket_pickup_plan(geometry):
         (-34.0, -60.0),
         (cup_solution.shoulder_deg, cup_solution.elbow_deg),
         extended_pose,
-        contracted_pose,
     )
     poses = []
     for start, end in zip(waypoints, waypoints[1:]):
@@ -66,7 +92,7 @@ def make_right_pocket_pickup_plan(geometry):
         if math.isclose(pose[0], extended_pose[0], abs_tol=1e-6)
         and math.isclose(pose[1], extended_pose[1], abs_tol=1e-6)
     )
-    return poses, cup, extended_pose, contracted_pose, cup_pose, extended_index
+    return poses, cup, extended_pose, retract_points, cup_pose, extended_index
 
 
 def make_base_inward_path(geometry, point_count=31):

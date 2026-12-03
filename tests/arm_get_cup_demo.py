@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from components.cup_arm import ArmGeometry, forward_kinematics
+from components.cup_arm import ArmGeometry, forward_kinematics, solve_path
 from arm_path_plans import make_right_pocket_pickup_plan
 
 
@@ -26,12 +26,17 @@ def main():
         poses,
         cup,
         extended_pose,
-        contracted_pose,
+        retract_points,
         _,
         _,
     ) = make_right_pocket_pickup_plan(geometry)
     _, extended_hand = forward_kinematics(*extended_pose, geometry)
-    _, contracted_hand = forward_kinematics(*contracted_pose, geometry)
+    retract_plan = solve_path(retract_points, geometry, preferred_elbow_branch=-1)
+    contracted_hand = retract_points[-1]
+    poses.extend(
+        (solution.shoulder_deg, solution.elbow_deg)
+        for solution in retract_plan[1:]
+    )
     poses.extend([poses[-1]] * 12)
     frames = []
     for shoulder, elbow in poses:
@@ -42,7 +47,7 @@ def main():
 
     figure, axes = plt.subplots(figsize=(8, 8))
     axes.set_title(
-        "Right-pocket pickup: approach, extend to pull out, release, then contract\n"
+        "Right-pocket pickup: extend, release, then move left and back to base\n"
         "Simulation only — obstacle and wire clearances are estimates"
     )
     axes.axvspan(-5, geometry.minimum_hand_x_inches, color="tab:red", alpha=0.08)
@@ -94,7 +99,7 @@ def main():
         marker="x",
         s=65,
         color="tab:green",
-        label="Extended release and contracted positions",
+        label="Extended release and left/back positions",
     )
 
     upper_line, = axes.plot([], [], color="tab:blue", linewidth=5, marker="o")
