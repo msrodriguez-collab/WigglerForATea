@@ -61,7 +61,8 @@ import time
 #   Channel 5 -> Blue LED 2
 #   Channel 6 -> Milk Tea Pump
 #   Channel 7 -> Matcha Tea Pump
-#   Channel 8 -> Stirring Motor
+#   Channel 8 -> Taro Tea Pump
+#   Channel 9 -> Stirring Motor
 # Board 2 (Servos)
 #   Channel 0 -> Stirring Servo
 #   Channel 1 -> Arm Pivot
@@ -122,6 +123,12 @@ matcha_pump    = led_motor_board.put_motor(MATCHA_PUMP)
 taro_pump      = led_motor_board.put_motor(TARO_PUMP)
 stirring_motor = led_motor_board.put_motor(STIRRING_MOTOR)
 
+pumps_by_flavor = {
+    "taro": taro_pump,
+    "matcha": matcha_pump,
+    "milk": milk_pump,
+}
+
 #servos
 servoboard = PCA9685(address=0x41)
 stirring_servo = servoboard.add_servo(channel=0)
@@ -138,13 +145,8 @@ scale = NAU7802()
 lcd = DwinLCD(port="/dev/serial0", timeout=1.0)
 lcd.connect()
 
-#scale calibration
-scale.tare()
-input("Place a known 100 g mass on the scale, then press Enter: ") #@TODO: Find a known weight in the lab for calibration
-scale.calibrate(100)
-print(scale.read_weight(), "g")
-
-cashier = Cashier()
+# Initialize Cashier (automatically loads scale_config.json and zeros empty platform)
+cashier = Cashier(scale=scale, pumps=pumps_by_flavor)
 try:
 
     #@TODO: these should be adjusted based on where we need the servos to start
@@ -159,7 +161,7 @@ try:
     ultrasonic_sensor.wait_for_presence(max_distance=0.4)
 
     lcd.show_welcome()
-    cashier.speak("Cashier: Hello! Welcome to the boba stand.")
+    cashier.speak("Hello! Welcome to the boba stand.")
     lcd.show_flavor_menu()
     flavor = cashier.get_flavor()
     lcd.show_boba_menu()
@@ -184,23 +186,8 @@ try:
     #turning tunrtable 90 degrees to the next position
     turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
-    #dispensing drink
-    if flavor == "taro":
-        taro_pump.set_speed(100)
-    elif flavor == "matcha":
-        matcha_pump.set_speed(100)
-    elif flavor == "milk":
-        milk_pump.set_speed(100)
-
-    #@TODO fix this hardcoded duration
-    time.sleep(10)
-
-
-    #Note: using a simple timer for now. We will need to change this to instead detect weight from the load cell.
-    #turning off all pumps after dispensing
-    taro_pump.set_speed(0)
-    matcha_pump.set_speed(0)
-    milk_pump.set_speed(0)
+    #dispensing drink via Cashier
+    cashier.pour_tea(flavor)
 
     #turning indicator LED yellow 
     indicator_led.set_color(colors["yellow"])
@@ -220,14 +207,19 @@ try:
     #during this process, we should take a temperature reading and give a warning if needed
     #I will leave the specifics up to Michael
 finally:
+    # Ensure all DC motors/pumps are stopped on exit or error
+    taro_pump.set_speed(0)
+    matcha_pump.set_speed(0)
+    milk_pump.set_speed(0)
+    stirring_motor.set_speed(0)
+
     # Reset all servos to their initial positions
     stirring_servo.set_angle(0)
     armpivot.set_angle(0)
     armelbow.set_angle(0)
     armclaw.set_angle(0)
     #cleanup 
+    scale.cleanup()
     ultrasonic_sensor.cleanup()
     led_motor_board.cleanup()
     servoboard.cleanup()
-    
-

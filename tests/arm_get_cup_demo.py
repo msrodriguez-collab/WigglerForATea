@@ -1,0 +1,143 @@
+"""Generate a hardware-free right-pocket pickup and pull-out GIF."""
+
+from pathlib import Path
+import sys
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation, PillowWriter
+from matplotlib.patches import Circle
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from components.cup_arm import ArmGeometry, forward_kinematics, solve_path
+from arm_path_plans import make_right_pocket_pickup_plan
+
+
+def main():
+    geometry = ArmGeometry()
+    (
+        poses,
+        cup,
+        extended_pose,
+        retract_points,
+        _,
+        _,
+    ) = make_right_pocket_pickup_plan(geometry)
+    _, extended_hand = forward_kinematics(*extended_pose, geometry)
+    retract_plan = solve_path(retract_points, geometry, preferred_elbow_branch=-1)
+    contracted_hand = retract_points[-1]
+    poses.extend(
+        (solution.shoulder_deg, solution.elbow_deg)
+        for solution in retract_plan[1:]
+    )
+    poses.extend([poses[-1]] * 12)
+    frames = []
+    for shoulder, elbow in poses:
+        elbow_position, hand_position = forward_kinematics(
+            shoulder, elbow, geometry
+        )
+        frames.append((shoulder, elbow, elbow_position, hand_position))
+
+    figure, axes = plt.subplots(figsize=(8, 8))
+    axes.set_title(
+        "Right-pocket pickup: extend, release, then move left and back to base\n"
+        "Simulation only — obstacle and wire clearances are estimates"
+    )
+    axes.axvspan(-5, geometry.minimum_hand_x_inches, color="tab:red", alpha=0.08)
+    axes.axvline(
+        geometry.minimum_hand_x_inches,
+        color="tab:red",
+        linestyle="--",
+        label="Left table edge (hand stays right)",
+    )
+    if geometry.obstacle_center is not None:
+        axes.add_patch(
+            Circle(
+                geometry.obstacle_center,
+                geometry.obstacle_radius_inches,
+                color="tab:red",
+                alpha=0.35,
+                label="Estimated obstacle",
+            )
+        )
+    if geometry.upper_left_wire_center is not None:
+        axes.add_patch(
+            Circle(
+                geometry.upper_left_wire_center,
+                geometry.upper_left_wire_radius_inches,
+                color="tab:purple",
+                alpha=0.18,
+                label="Estimated wire keepout",
+            )
+        )
+    axes.plot(
+        [frame[3][0] for frame in frames],
+        [frame[3][1] for frame in frames],
+        color="tab:green",
+        linestyle=":",
+        linewidth=2,
+        label="Hand path",
+    )
+    axes.scatter(
+        [cup[0]],
+        [cup[1]],
+        marker="s",
+        s=100,
+        color="tab:orange",
+        label="Cup / pocket target",
+    )
+    axes.scatter(
+        [extended_hand[0], contracted_hand[0]],
+        [extended_hand[1], contracted_hand[1]],
+        marker="x",
+        s=65,
+        color="tab:green",
+        label="Extended release and left/back positions",
+    )
+
+    upper_line, = axes.plot([], [], color="tab:blue", linewidth=5, marker="o")
+    forearm_line, = axes.plot([], [], color="tab:cyan", linewidth=5, marker="o")
+    hand_point, = axes.plot([], [], marker="o", color="tab:purple", markersize=9)
+    angle_label = axes.text(0.02, 0.02, "", transform=axes.transAxes, fontsize=9)
+
+    axes.set_xlabel("X — right (inches)")
+    axes.set_ylabel("Y — forward (inches)")
+    axes.set_xlim(-9, 25)
+    axes.set_ylim(-4, 27)
+    axes.set_aspect("equal", adjustable="box")
+    axes.grid(True, alpha=0.3)
+    axes.legend(loc="upper right", fontsize=8)
+    figure.tight_layout()
+
+    def update(index):
+        shoulder, elbow_angle, elbow, hand = frames[index]
+        upper_line.set_data([0.0, elbow[0]], [0.0, elbow[1]])
+        forearm_line.set_data([elbow[0], hand[0]], [elbow[1], hand[1]])
+        hand_point.set_data([hand[0]], [hand[1]])
+        angle_label.set_text(
+            f"shoulder {shoulder:.1f}°   elbow {elbow_angle:.1f}°"
+        )
+        return upper_line, forearm_line, hand_point, angle_label
+
+    animation = FuncAnimation(
+        figure,
+        update,
+        frames=len(frames),
+        interval=1000 / 12,
+        blit=True,
+    )
+    output = Path(__file__).with_name("arm_get_cup.gif")
+    animation.save(output, writer=PillowWriter(fps=12))
+    plt.close(figure)
+    print(f"Saved motion demo to {output}")
+
+
+if __name__ == "__main__":
+    main()
