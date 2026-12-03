@@ -14,8 +14,18 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
-TEST_DELTA_DEG = 3.0
+TEST_DELTA_DEG = 10.0
 PAUSE_SECONDS = 0.5
+
+
+def _pulse_width_us(servo, angle):
+    angle = max(servo.min_angle, min(servo.max_angle, angle))
+    angle_fraction = (angle - servo.min_angle) / (
+        servo.max_angle - servo.min_angle
+    )
+    return servo.min_pulse_us + angle_fraction * (
+        servo.max_pulse_us - servo.min_pulse_us
+    )
 
 
 def _confirm_or_quit(message):
@@ -35,6 +45,16 @@ def _set_test_pose(arm, shoulder, elbow, gripper):
 def _move_and_pause(arm, shoulder, elbow, gripper, label):
     print(f"\n{label}")
     _set_test_pose(arm, shoulder, elbow, gripper)
+    for name, servo, angle in (
+        ("shoulder", arm.shoulder, -shoulder),
+        ("elbow", arm.elbow, elbow),
+        ("gripper", arm.gripper, gripper),
+    ):
+        pulse_us = _pulse_width_us(servo, angle)
+        print(
+            f"  {name} channel {servo.channel}: command {angle:+.1f} deg, "
+            f"pulse {pulse_us:.0f} us (commanded, not measured)"
+        )
     import time
 
     time.sleep(PAUSE_SECONDS)
@@ -49,23 +69,28 @@ def _test_joint(arm, name):
     if name == "shoulder":
         cw = (-TEST_DELTA_DEG, 0.0, 0.0)
         ccw = (TEST_DELTA_DEG, 0.0, 0.0)
-        cw_note = "Shoulder CW: expected longer pulse"
-        ccw_note = "Shoulder CCW: expected shorter pulse"
+        cw_note = "Shoulder CW from horn side"
+        ccw_note = "Shoulder CCW from horn side"
     elif name == "elbow":
         cw = (0.0, -TEST_DELTA_DEG, 0.0)
         ccw = (0.0, TEST_DELTA_DEG, 0.0)
-        cw_note = "Elbow CW from above: expected shorter pulse"
-        ccw_note = "Elbow CCW from above: expected longer pulse"
+        cw_note = "Elbow CW from above"
+        ccw_note = "Elbow CCW from above"
     else:
         cw = (0.0, 0.0, TEST_DELTA_DEG)
         ccw = (0.0, 0.0, -TEST_DELTA_DEG)
-        cw_note = "Gripper CW viewed from horn side: expected longer pulse"
-        ccw_note = "Gripper CCW viewed from horn side: expected shorter pulse"
+        cw_note = "Gripper CW viewed from horn side"
+        ccw_note = "Gripper CCW viewed from horn side"
 
     _move_and_pause(arm, *cw, cw_note)
     _move_and_pause(arm, 0.0, 0.0, 0.0, f"Return to center after {name} CW")
     _move_and_pause(arm, *ccw, ccw_note)
     _move_and_pause(arm, 0.0, 0.0, 0.0, f"Return to center after {name} CCW")
+
+
+def run_direction_test(arm):
+    for joint in ("shoulder", "elbow", "gripper"):
+        _test_joint(arm, joint)
 
 
 def main():
@@ -96,8 +121,12 @@ def main():
         )
 
         print(
-            "Physical direction check: three-degree movements from the "
+            "Physical direction check: ten-degree movements from the "
             "configured 0-degree center."
+        )
+        print(
+            "Pulse widths shown are commands sent to the PCA9685, not "
+            "measurements of servo position."
         )
         print(
             "This is not a full-range or load test. Verify the horn starts "
@@ -109,8 +138,7 @@ def main():
         )
 
         _set_test_pose(arm, 0.0, 0.0, 0.0)
-        for joint in ("shoulder", "elbow", "gripper"):
-            _test_joint(arm, joint)
+        run_direction_test(arm)
     finally:
         if arm is not None:
             arm.cleanup()

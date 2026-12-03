@@ -1,6 +1,5 @@
 """Generate a hardware-free right-pocket pickup and pull-out GIF."""
 
-import math
 from pathlib import Path
 import sys
 
@@ -17,78 +16,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from components.cup_arm import ArmGeometry, forward_kinematics, inverse_kinematics
-
-
-def _interpolate_joint_segment(start, end, frame_count=24):
-    frames = []
-    for index in range(frame_count):
-        fraction = index / frame_count
-        eased = fraction * fraction * (3 - 2 * fraction)
-        frames.append(
-            (
-                start[0] + (end[0] - start[0]) * eased,
-                start[1] + (end[1] - start[1]) * eased,
-            )
-        )
-    return frames
-
-
-def _make_pickup_plan(geometry):
-    cup = (18.0, 14.0)
-    retreat = (15.0, 14.0)
-    clearance = (12.0, 16.0)
-    cup_solution = next(
-        solution
-        for solution in inverse_kinematics(cup, geometry).usable_solutions
-        if solution.elbow_branch == -1
-    )
-    retreat_solution = next(
-        solution
-        for solution in inverse_kinematics(retreat, geometry).usable_solutions
-        if solution.elbow_branch == -1
-    )
-    clearance_solution = next(
-        solution
-        for solution in inverse_kinematics(clearance, geometry).usable_solutions
-        if solution.elbow_branch == -1
-    )
-
-    joint_waypoints = (
-        (0.0, 0.0),
-        (5.0, -5.0),
-        (5.0, -60.0),
-        (-34.0, -60.0),
-        (cup_solution.shoulder_deg, cup_solution.elbow_deg),
-        (retreat_solution.shoulder_deg, retreat_solution.elbow_deg),
-        (clearance_solution.shoulder_deg, clearance_solution.elbow_deg),
-    )
-    poses = []
-    for start, end in zip(joint_waypoints, joint_waypoints[1:]):
-        poses.extend(_interpolate_joint_segment(start, end))
-    poses.append(joint_waypoints[-1])
-    return poses, cup, retreat, clearance
+from components.cup_arm import ArmGeometry, forward_kinematics
+from arm_path_plans import make_right_pocket_pickup_plan
 
 
 def main():
     geometry = ArmGeometry()
-    poses, cup, retreat, clearance = _make_pickup_plan(geometry)
+    poses, cup, retreat, clearance, _ = make_right_pocket_pickup_plan(geometry)
     poses.extend([poses[-1]] * 12)
     frames = []
     for shoulder, elbow in poses:
         elbow_position, hand_position = forward_kinematics(
             shoulder, elbow, geometry
         )
-        result = inverse_kinematics(hand_position, geometry)
-        if not any(
-            solution.usable
-            and math.isclose(solution.shoulder_deg, shoulder, abs_tol=1e-6)
-            and math.isclose(solution.elbow_deg, elbow, abs_tol=1e-6)
-            for solution in result.solutions
-        ):
-            raise RuntimeError(
-                f"Unsafe pickup-path pose: shoulder={shoulder}, elbow={elbow}"
-            )
         frames.append((shoulder, elbow, elbow_position, hand_position))
 
     figure, axes = plt.subplots(figsize=(8, 8))
