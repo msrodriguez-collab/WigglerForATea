@@ -6,10 +6,10 @@ counterclockwise is positive and clockwise is negative. At (0, 0), both links
 are straight and point along +Y.
 
 Link lengths default to rough 12-inch estimates. The hand must remain right
-of X=-2 inches, and the elbow is kept left of the hand. A small circular
-obstacle is approximated at (10, 20) inches, with a configurable radius. A
-separate configurable upper-left keepout approximates wire stiffness; neither
-shape is a measured physical boundary.
+of X=-2 inches, while the elbow may cross that edge and is kept left of the
+hand. A small circular obstacle is approximated at (10, 20) inches, with a
+configurable radius. A separate configurable upper-left keepout approximates
+wire stiffness; neither shape is a measured physical boundary.
 
 Physical testing showed that the previous shoulder and elbow command signs
 made the arm move opposite to the planned path. Positive geometric shoulder
@@ -17,8 +17,9 @@ angles now use increasing servo commands, while positive geometric elbow
 angles use decreasing servo commands. These mappings reflect this arm's
 observed motion, not a universal servo convention. The old 1000-2000 us
 calibration produced about 45 degrees of physical travel for a 90-degree
-command. The current 833.3-2166.7 us calibration maps a 90-degree servo command
-to about 60 degrees of physical travel, assuming a linear servo response.
+command. The user-confirmed safe geometric joint range is +/-110 degrees;
+those limits map linearly to the configured +/-90-degree servo command range.
+Gripper positions remain direct servo-command angles.
 """
 
 from dataclasses import dataclass
@@ -68,10 +69,11 @@ class ArmGeometry:
 
 
 DEFAULT_GEOMETRY = ArmGeometry()
-# A 500 us offset previously produced about 45 degrees; 667 us estimates 60.
-DEFAULT_JOINT_LIMITS: JointLimits = ((-60.0, 60.0), (-60.0, 60.0))
-SERVO_COMMANDS_PER_JOINT_DEGREE = 1.5
 DEFAULT_SERVO_ANGLE_LIMIT_DEG = 90.0
+DEFAULT_JOINT_LIMITS: JointLimits = ((-110.0, 110.0), (-110.0, 110.0))
+SERVO_COMMANDS_PER_JOINT_DEGREE = (
+    DEFAULT_SERVO_ANGLE_LIMIT_DEG / DEFAULT_JOINT_LIMITS[0][1]
+)
 DEFAULT_MIN_PULSE_US = 833.3333333333334
 DEFAULT_MAX_PULSE_US = 2166.6666666666665
 
@@ -434,7 +436,7 @@ class CupArm:
         return plan
 
     def set_gripper_servo_position(self, servo_angle: float) -> None:
-        """Set a servo-command angle; 90 command degrees estimates 60 physical."""
+        """Set the gripper using a direct servo-command angle."""
         _require_finite(servo_angle, "gripper servo angle")
         if abs(servo_angle) > self.gripper.max_angle:
             raise ValueError("Gripper servo angle exceeds configured servo range")

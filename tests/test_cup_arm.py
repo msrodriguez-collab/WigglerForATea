@@ -13,6 +13,8 @@ if str(PROJECT_ROOT) not in sys.path:
 from components.cup_arm import (
     ArmGeometry,
     CupArm,
+    DEFAULT_JOINT_LIMITS,
+    SERVO_COMMANDS_PER_JOINT_DEGREE,
     circular_path,
     forward_kinematics,
     inverse_kinematics,
@@ -60,15 +62,24 @@ class CupArmKinematicsTests(unittest.TestCase):
             )
         )
 
-    def test_sixty_degree_limit_rejects_tighter_folded_target(self):
-        result = inverse_kinematics((0, 20))
+    def test_110_degree_joint_limits_reach_near_but_not_at_ten_inches(self):
+        self.assertEqual(
+            DEFAULT_JOINT_LIMITS,
+            ((-110.0, 110.0), (-110.0, 110.0)),
+        )
+        self.assertAlmostEqual(
+            110.0 * SERVO_COMMANDS_PER_JOINT_DEGREE, 90.0
+        )
+        near_target = inverse_kinematics((0, 14.5))
+        self.assertEqual(len(near_target.usable_solutions), 1)
+        self.assertLess(abs(near_target.usable_solutions[0].elbow_deg), 110)
 
-        self.assertEqual(result.mathematical_solution_count, 2)
-        self.assertEqual(result.usable_solutions, ())
+        ten_inch_target = inverse_kinematics((0, 10))
+        self.assertEqual(ten_inch_target.usable_solutions, ())
         self.assertTrue(
-            all(
+            any(
                 "elbow angle outside configured limits" in solution.rejection_reasons
-                for solution in result.solutions
+                for solution in ten_inch_target.solutions
             )
         )
 
@@ -162,8 +173,14 @@ class CupArmKinematicsTests(unittest.TestCase):
             arm.set_joint_angles(10.0, -20.0)
             arm.set_gripper_servo_position(90.0)
 
-        self.assertEqual(arm.shoulder.angle, 15.0)
-        self.assertEqual(arm.elbow.angle, 30.0)
+        self.assertAlmostEqual(
+            arm.shoulder.angle, 10.0 * SERVO_COMMANDS_PER_JOINT_DEGREE
+        )
+        self.assertAlmostEqual(
+            arm.elbow.angle, 20.0 * SERVO_COMMANDS_PER_JOINT_DEGREE
+        )
+        self.assertLessEqual(abs(arm.shoulder.angle), 90.0)
+        self.assertLessEqual(abs(arm.elbow.angle), 90.0)
         self.assertEqual(arm.gripper.angle, 90.0)
         self.assertEqual(arm.gripper.options["min_angle"], -90.0)
         self.assertEqual(arm.gripper.options["max_angle"], 90.0)

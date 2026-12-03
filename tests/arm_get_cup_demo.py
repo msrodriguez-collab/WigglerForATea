@@ -25,14 +25,15 @@ def main():
     (
         poses,
         cup,
-        extended_pose,
+        release_pose,
         retract_points,
         _,
         _,
     ) = make_right_pocket_pickup_plan(geometry)
-    _, extended_hand = forward_kinematics(*extended_pose, geometry)
+    _, release_hand = forward_kinematics(*release_pose, geometry)
     retract_plan = solve_path(retract_points, geometry, preferred_elbow_branch=-1)
     contracted_hand = retract_points[-1]
+    poses.extend([release_pose] * 12)
     poses.extend(
         (solution.shoulder_deg, solution.elbow_deg)
         for solution in retract_plan[1:]
@@ -47,7 +48,8 @@ def main():
 
     figure, axes = plt.subplots(figsize=(8, 8))
     axes.set_title(
-        "Right-pocket pickup: extend, release, then move left and back to base\n"
+        "Right-pocket pickup: carry around guard, release near straight, "
+        "then retract\n"
         "Simulation only — obstacle and wire clearances are estimates"
     )
     axes.axvspan(-5, geometry.minimum_hand_x_inches, color="tab:red", alpha=0.08)
@@ -64,7 +66,7 @@ def main():
                 geometry.obstacle_radius_inches,
                 color="tab:red",
                 alpha=0.35,
-                label="Estimated obstacle",
+                label="Estimated 3-inch guard",
             )
         )
     if geometry.upper_left_wire_center is not None:
@@ -94,12 +96,12 @@ def main():
         label="Cup / pocket target",
     )
     axes.scatter(
-        [extended_hand[0], contracted_hand[0]],
-        [extended_hand[1], contracted_hand[1]],
+        [release_hand[0], contracted_hand[0]],
+        [release_hand[1], contracted_hand[1]],
         marker="x",
         s=65,
         color="tab:green",
-        label="Extended release and left/back positions",
+        label="Release and final retract positions",
     )
 
     upper_line, = axes.plot([], [], color="tab:blue", linewidth=5, marker="o")
