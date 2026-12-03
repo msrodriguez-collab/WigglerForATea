@@ -25,6 +25,7 @@ class _RecordingServo:
     def __init__(self, pca, channel, **options):
         self.angle = None
         self.options = options
+        self.max_angle = options["max_angle"]
 
     def set_pos(self, angle):
         self.angle = angle
@@ -159,11 +160,13 @@ class CupArmKinematicsTests(unittest.TestCase):
         with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
             arm = CupArm(board)
             arm.set_joint_angles(10.0, -20.0)
+            arm.set_gripper_servo_position(90.0)
 
-        self.assertEqual(arm.shoulder.angle, 10.0)
-        self.assertEqual(arm.elbow.angle, 20.0)
-        self.assertEqual(arm.gripper.options["min_angle"], -60.0)
-        self.assertEqual(arm.gripper.options["max_angle"], 60.0)
+        self.assertEqual(arm.shoulder.angle, 15.0)
+        self.assertEqual(arm.elbow.angle, 30.0)
+        self.assertEqual(arm.gripper.angle, 90.0)
+        self.assertEqual(arm.gripper.options["min_angle"], -90.0)
+        self.assertEqual(arm.gripper.options["max_angle"], 90.0)
         self.assertAlmostEqual(
             arm.gripper.options["min_pulse_us"], 833.333333, places=6
         )

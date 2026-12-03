@@ -17,8 +17,8 @@ angles now use increasing servo commands, while positive geometric elbow
 angles use decreasing servo commands. These mappings reflect this arm's
 observed motion, not a universal servo convention. The old 1000-2000 us
 calibration produced about 45 degrees of physical travel for a 90-degree
-command. The current 833.3-2166.7 us calibration estimates 60 degrees of
-physical travel for a real 60-degree angle, assuming a linear servo response.
+command. The current 833.3-2166.7 us calibration maps a 90-degree servo command
+to about 60 degrees of physical travel, assuming a linear servo response.
 """
 
 from dataclasses import dataclass
@@ -70,7 +70,8 @@ class ArmGeometry:
 DEFAULT_GEOMETRY = ArmGeometry()
 # A 500 us offset previously produced about 45 degrees; 667 us estimates 60.
 DEFAULT_JOINT_LIMITS: JointLimits = ((-60.0, 60.0), (-60.0, 60.0))
-DEFAULT_SERVO_ANGLE_LIMIT_DEG = 60.0
+SERVO_COMMANDS_PER_JOINT_DEGREE = 1.5
+DEFAULT_SERVO_ANGLE_LIMIT_DEG = 90.0
 DEFAULT_MIN_PULSE_US = 833.3333333333334
 DEFAULT_MAX_PULSE_US = 2166.6666666666665
 
@@ -332,7 +333,12 @@ class CupArm:
             raise ValueError("Pulse widths must be positive and increasing")
         _validate_joint_limits(joint_limits)
         for limits in joint_limits:
-            if limits[0] < -servo_angle_limit_deg or limits[1] > servo_angle_limit_deg:
+            if (
+                limits[0] * SERVO_COMMANDS_PER_JOINT_DEGREE
+                < -servo_angle_limit_deg
+                or limits[1] * SERVO_COMMANDS_PER_JOINT_DEGREE
+                > servo_angle_limit_deg
+            ):
                 raise ValueError(
                     "Joint limits must fit within servo_angle_limit_deg"
                 )
@@ -363,8 +369,12 @@ class CupArm:
         _validate_requested_angles(
             shoulder_deg, elbow_deg, self.geometry, self.joint_limits
         )
-        self.shoulder.set_pos(shoulder_deg)
-        self.elbow.set_pos(-elbow_deg)
+        self.shoulder.set_pos(
+            shoulder_deg * SERVO_COMMANDS_PER_JOINT_DEGREE
+        )
+        self.elbow.set_pos(
+            -elbow_deg * SERVO_COMMANDS_PER_JOINT_DEGREE
+        )
         self.current_joint_angles = (shoulder_deg, elbow_deg)
 
     def move_to(
@@ -424,7 +434,7 @@ class CupArm:
         return plan
 
     def set_gripper_servo_position(self, servo_angle: float) -> None:
-        """Set a calibrated servo-local angle; open/close angles remain unknown."""
+        """Set a servo-command angle; 90 command degrees estimates 60 physical."""
         _require_finite(servo_angle, "gripper servo angle")
         if abs(servo_angle) > self.gripper.max_angle:
             raise ValueError("Gripper servo angle exceeds configured servo range")

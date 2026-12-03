@@ -13,6 +13,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from components.cup_arm import SERVO_COMMANDS_PER_JOINT_DEGREE
+
 
 TEST_DELTA_DEG = 10.0
 PAUSE_SECONDS = 0.5
@@ -37,8 +39,8 @@ def _confirm_or_quit(message):
 def _set_test_pose(arm, shoulder, elbow, gripper):
     # Test tiny individual joint motions directly; IK workspace filters are
     # intended for planned hand positions, not servo-direction verification.
-    arm.shoulder.set_pos(shoulder)
-    arm.elbow.set_pos(-elbow)
+    arm.shoulder.set_pos(shoulder * SERVO_COMMANDS_PER_JOINT_DEGREE)
+    arm.elbow.set_pos(-elbow * SERVO_COMMANDS_PER_JOINT_DEGREE)
     arm.set_gripper_servo_position(gripper)
 
 
@@ -46,8 +48,16 @@ def _move_and_pause(arm, shoulder, elbow, gripper, label):
     print(f"\n{label}")
     _set_test_pose(arm, shoulder, elbow, gripper)
     for name, servo, angle in (
-        ("shoulder", arm.shoulder, shoulder),
-        ("elbow", arm.elbow, -elbow),
+        (
+            "shoulder",
+            arm.shoulder,
+            shoulder * SERVO_COMMANDS_PER_JOINT_DEGREE,
+        ),
+        (
+            "elbow",
+            arm.elbow,
+            -elbow * SERVO_COMMANDS_PER_JOINT_DEGREE,
+        ),
         ("gripper", arm.gripper, gripper),
     ):
         pulse_us = _pulse_width_us(servo, angle)

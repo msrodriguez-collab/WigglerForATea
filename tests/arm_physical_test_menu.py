@@ -19,6 +19,8 @@ from components.cup_arm import solve_path
 
 
 FRAME_DELAY_SECONDS = 0.07
+GRIPPER_CLOSED_COMMAND_DEG = 10.0
+GRIPPER_OPEN_COMMAND_DEG = 90.0
 
 
 def _confirm(message):
@@ -38,28 +40,6 @@ def _select_test():
         if selection in ("1", "2", "3", "4"):
             return int(selection)
         print("Enter 1, 2, 3, or 4.")
-
-
-def _read_gripper_angle(label, arm):
-    while True:
-        value = input(
-            f"Enter the previously verified {label} gripper angle "
-            f"({arm.gripper.min_angle:g} to {arm.gripper.max_angle:g} degrees, "
-            "or q to cancel): "
-        ).strip()
-        if value.lower() == "q":
-            raise KeyboardInterrupt("Stopped by operator")
-        try:
-            angle = float(value)
-        except ValueError:
-            print("Enter a number.")
-            continue
-        if not math.isfinite(angle) or not (
-            arm.gripper.min_angle <= angle <= arm.gripper.max_angle
-        ):
-            print("That angle is outside the configured servo range.")
-            continue
-        return angle
 
 
 def _run_base_inward_test(arm):
@@ -101,13 +81,13 @@ def _run_right_pocket_pickup(arm):
         if math.isclose(pose[0], cup_pose[0], abs_tol=1e-6)
         and math.isclose(pose[1], cup_pose[1], abs_tol=1e-6)
     )
-    open_angle = _read_gripper_angle("open", arm)
-    closed_angle = _read_gripper_angle("closed", arm)
-    if math.isclose(open_angle, closed_angle, abs_tol=1e-6):
-        raise ValueError("Open and closed gripper angles must be different")
 
     print(
         f"Target {cup}; pull-out waypoint {retreat}; final clearance {clearance}."
+    )
+    print(
+        "Gripper commands: closed 10 degrees, open 90 degrees "
+        "(estimated physical travel: about 7 to 60 degrees)."
     )
     print(
         "This physical route uses the same IK-checked path as the pickup "
@@ -118,7 +98,7 @@ def _run_right_pocket_pickup(arm):
         "starts straight-forward, and ensure the route is physically clear"
     )
 
-    arm.set_gripper_servo_position(open_angle)
+    arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
     for index, (shoulder, elbow) in enumerate(poses):
         arm.set_joint_angles(shoulder, elbow)
         time.sleep(FRAME_DELAY_SECONDS)
@@ -127,14 +107,14 @@ def _run_right_pocket_pickup(arm):
                 "The gripper is at the cup. Confirm alignment and keep hands "
                 "clear; Enter will close it using your verified angle"
             )
-            arm.set_gripper_servo_position(closed_angle)
+            arm.set_gripper_servo_position(GRIPPER_CLOSED_COMMAND_DEG)
             time.sleep(0.5)
 
     _confirm(
         "The arm reached the pull-out clearance. Support the cup; Enter will "
         "open the gripper"
     )
-    arm.set_gripper_servo_position(open_angle)
+    arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
     _confirm("Remove the cup and support the arm before stopping servo outputs")
 
 
