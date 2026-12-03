@@ -99,6 +99,8 @@ class A4988_Double_Stepper:
 
     def on(self):
         GPIO.output(self.EN, 0)
+    def cleanup(self):
+        GPIO.cleanup()
 
 def test_double():
     myserv = A4988_Double_Stepper(17, 27, 23, 24)
