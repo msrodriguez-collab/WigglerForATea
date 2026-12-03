@@ -35,7 +35,7 @@ class PCA9685:
         return PCA9685Servo(self, channel)
     
     def cleanup(self):
-        for channel in self.channels:
+        for channel in self.device.channels:
             channel.duty_cycle = 0
         self.device.deinit()
         self.i2c.deinit()
