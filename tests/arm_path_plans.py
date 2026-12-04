@@ -20,9 +20,10 @@ def interpolate_hand_segment(start, end, point_count):
 
 
 def make_right_pocket_pickup_plan(geometry):
-    cup = (18.0, 14.0)
+    cup = (17.25, 13.0)
     release_hand = (0.0, 21.0)
-    left_waypoint = (-1.0, 21.0)
+    left_waypoint = (-1.25, 21.0)
+    clearance_waypoint = (-2.0, 19.0)
     pullback_target = (0.0, 14.5)
     cup_solution = next(
         solution
@@ -41,17 +42,15 @@ def make_right_pocket_pickup_plan(geometry):
         raise ValueError("Carry path does not start at the cup pose")
 
     approach_points = (
-        interpolate_hand_segment((0.0, 24.0), (0.0, 15.0), point_count=48)
+        interpolate_hand_segment(
+            pullback_target, (0.0, 15.0), point_count=5
+        )
         + interpolate_hand_segment((0.0, 15.0), (18.0, 15.0), point_count=96)[1:]
         + interpolate_hand_segment((18.0, 15.0), cup, point_count=12)[1:]
     )
     approach_plan = solve_path(
         approach_points, geometry, preferred_elbow_branch=-1
     )
-    if not math.isclose(
-        approach_plan[0].shoulder_deg, 0.0, abs_tol=1e-6
-    ) or not math.isclose(approach_plan[0].elbow_deg, 0.0, abs_tol=1e-6):
-        raise ValueError("Approach path does not start at the straight pose")
     if not math.isclose(
         approach_plan[-1].shoulder_deg, cup_solution.shoulder_deg, abs_tol=1e-6
     ) or not math.isclose(
@@ -62,7 +61,9 @@ def make_right_pocket_pickup_plan(geometry):
     retract_points = interpolate_hand_segment(
         release_hand, left_waypoint, point_count=10
     ) + interpolate_hand_segment(
-        left_waypoint, pullback_target, point_count=60
+        left_waypoint, clearance_waypoint, point_count=10
+    )[1:] + interpolate_hand_segment(
+        clearance_waypoint, pullback_target, point_count=60
     )[1:]
     retract_plan = solve_path(
         retract_points, geometry, preferred_elbow_branch=-1
@@ -77,6 +78,12 @@ def make_right_pocket_pickup_plan(geometry):
         retract_plan[0].elbow_deg, release_pose[1], abs_tol=1e-6
     ):
         raise ValueError("Retract path does not start at the release pose")
+    if not math.isclose(
+        approach_plan[0].shoulder_deg, retract_plan[-1].shoulder_deg, abs_tol=1e-6
+    ) or not math.isclose(
+        approach_plan[0].elbow_deg, retract_plan[-1].elbow_deg, abs_tol=1e-6
+    ):
+        raise ValueError("Approach and retract paths must share their endpoint")
 
     poses = [
         (solution.shoulder_deg, solution.elbow_deg)

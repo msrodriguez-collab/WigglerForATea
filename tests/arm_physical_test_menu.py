@@ -18,7 +18,7 @@ from arm_physical_test import run_direction_test
 from components.cup_arm import forward_kinematics, solve_path
 
 
-FRAME_DELAY_SECONDS = 0.07 / 1.5
+FRAME_DELAY_SECONDS = 0.04
 GRIPPER_CLOSED_ANGLE_DEG = 0.0
 GRIPPER_OPEN_ANGLE_DEG = -90.0
 
@@ -93,36 +93,29 @@ def _run_right_pocket_pickup(arm):
         "Gripper angles: open -90 degrees, closed 0 degrees."
     )
     print(
-        f"After release, the hand moves left, then retracts to "
+        f"After release, the hand shifts left and toward the base to clear "
+        f"the grabber, then retracts to "
         f"{retract_points[-1]}. Guard and wire clearances are estimates."
     )
     _confirm(
         "Use a lightweight test cup; place it at the target, verify the arm "
-        "starts straight-forward, and ensure the guard and route are clear"
+        f"starts at its retracted endpoint {retract_points[-1]}, and ensure "
+        "the guard and route are clear"
     )
 
     arm.set_gripper_angle(GRIPPER_OPEN_ANGLE_DEG)
+    time.sleep(0.5)
     for index, (shoulder, elbow) in enumerate(poses):
         arm.set_joint_angles(shoulder, elbow)
         time.sleep(FRAME_DELAY_SECONDS)
         if index == cup_index:
-            _confirm(
-                "The gripper is at the cup. Confirm alignment and keep hands "
-                "clear; Enter will close it to 0 degrees"
-            )
+            print("At cup; closing the gripper.")
             arm.set_gripper_angle(GRIPPER_CLOSED_ANGLE_DEG)
             time.sleep(0.5)
         if index == release_index:
-            _confirm(
-                "The cup is at the near-straight set-down point. Ensure the "
-                "spot is safe; Enter will release it"
-            )
+            print("At release point; opening the gripper.")
             arm.set_gripper_angle(GRIPPER_OPEN_ANGLE_DEG)
             time.sleep(0.5)
-            _confirm(
-                "The cup is released; press Enter to move slightly left, then "
-                "retract toward the base"
-            )
     arm.move_along_path(retract_points, delay_s=FRAME_DELAY_SECONDS)
     print(f"Cup released; arm retracted to {retract_points[-1]}.")
 
