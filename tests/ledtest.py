@@ -1,4 +1,12 @@
+from pathlib import Path
+import sys
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from components.pca9685 import PCA9685
+from components.hcsr04 import HCSR04
 import time
 #hexcodes for LEDs
 colors = {
@@ -19,12 +27,17 @@ boba_amount_converter = {
 FLAVOR_LED_CHANNELS = (0, 1, 2)
 INDICATOR_LED_CHANNELS = (3, 4, 5)
 ledboard = PCA9685(address=0x41)
+ultrasonic_sensor = HCSR04()
 
 try:
-    flavor_led = ledboard.put_led(*FLAVOR_LED_CHANNELS)
-    indicator_led = ledboard.put_led(*INDICATOR_LED_CHANNELS)
-    indicator_led.set_color(colors["red"])
-    flavor_led.set_color(colors["taro"])
+    while True:
+        ultrasonic_sensor.wait_for_presence()
+        print("presence detected!")
+        flavor_led = ledboard.put_led(*FLAVOR_LED_CHANNELS)
+        indicator_led = ledboard.put_led(*INDICATOR_LED_CHANNELS)
+        indicator_led.set_color(colors["red"])
+        flavor_led.set_color(colors["taro"])
+        time.sleep(0.2)
     time.sleep(10)
 finally: 
     ledboard.cleanup()

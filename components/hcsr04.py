@@ -7,9 +7,9 @@ import RPi.GPIO as GPIO
 
 
 class HCSR04:
-    TIMEOUT = 0.040
-    MAXECHO = 0.025
-    def __init__(self, TRIG=23, ECHO=24):
+    TIMEOUT = 0.1
+    MAXECHO = 0.1
+    def __init__(self, TRIG=17, ECHO=27):
         self.trig_pin = TRIG
         self.echo_pin = ECHO
         self.TIMEOUT = self.TIMEOUT

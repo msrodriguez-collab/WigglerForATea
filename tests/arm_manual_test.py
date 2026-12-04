@@ -3,6 +3,17 @@
 import argparse
 import math
 
+from pathlib import Path
+import sys
+import time
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+TESTS_DIR = Path(__file__).resolve().parent
+for search_path in (PROJECT_ROOT, TESTS_DIR):
+    if str(search_path) not in sys.path:
+        sys.path.insert(0, str(search_path))
+
 
 def _confirm_ready():
     response = input(

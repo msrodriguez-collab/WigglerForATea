@@ -26,8 +26,8 @@ import time
 #   Pi GND -> shared A4988 GND
 #   Also needs an external power supply of at least 8V
 # HC-SR04 Ultrasonic Sensor
-#   Pi BCM 23 -> TRIG
-#   Pi BCM 24 -> ECHO
+#   Pi BCM 17 -> TRIG
+#   Pi BCM 27 -> ECHO
 #   Pi GND -> GND
 #   Pi 5V -> VCC
 # -- I2C Devices --
