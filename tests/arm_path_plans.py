@@ -23,9 +23,9 @@ def interpolate_hand_segment(start, end, point_count):
 def make_right_pocket_pickup_plan(geometry):
     cup = (17.25, 12.0)
     release_hand = (0.0, 21.0)
-    left_waypoint = (-1.25, 21.0)
-    clearance_waypoint = (-3.0, 17.0)
-    pullback_target = (0.0, 14.5)
+    left_waypoint = (-3.0, 21.0)
+    clearance_waypoint = (-4.0, 16.0)
+    pullback_target = (0.0, 14.0)
     retract_geometry = replace(
         geometry,
         minimum_hand_x_inches=min(

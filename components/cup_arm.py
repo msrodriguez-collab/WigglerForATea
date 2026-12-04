@@ -55,7 +55,7 @@ class ArmGeometry:
     minimum_hand_x_inches: float = -2.0
     obstacle_center: Optional[Point] = (10.0, 20.0)
     obstacle_radius_inches: float = 1.5
-    upper_left_wire_center: Optional[Point] = (-4.0, 20.0)
+    upper_left_wire_center: Optional[Point] = (-7.0, 20.0)
     upper_left_wire_radius_inches: float = 2.0
 
     def __post_init__(self):

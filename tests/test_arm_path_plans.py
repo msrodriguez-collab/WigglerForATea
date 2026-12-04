@@ -55,6 +55,7 @@ class ArmPathPlanTests(unittest.TestCase):
         ) = make_right_pocket_pickup_plan(geometry)
 
         self.assertEqual(cup, (17.25, 12.0))
+        self.assertEqual(geometry.upper_left_wire_center, (-7.0, 20.0))
         self.assertIn(cup_pose, poses)
         start_hand = forward_kinematics(*poses[0], geometry)[1]
         self.assertAlmostEqual(start_hand[0], retract_points[-1][0])
@@ -84,9 +85,9 @@ class ArmPathPlanTests(unittest.TestCase):
             )
         )
         self.assertEqual(retract_points[0], release_hand)
-        self.assertEqual(retract_points[10], (-1.25, 21.0))
-        self.assertEqual(retract_points[20], (-3.0, 17.0))
-        self.assertEqual(retract_points[-1], (0.0, 14.5))
+        self.assertEqual(retract_points[10], (-3.0, 21.0))
+        self.assertEqual(retract_points[20], (-4.0, 16.0))
+        self.assertEqual(retract_points[-1], (0.0, 14.0))
         self.assertTrue(
             all(
                 retract_points[index + 1][0] < retract_points[index][0]

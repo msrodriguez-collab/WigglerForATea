@@ -95,7 +95,10 @@ class CupArmKinematicsTests(unittest.TestCase):
         )
 
     def test_upper_left_wire_keepout_rejects_a_pose(self):
-        geometry = ArmGeometry(obstacle_center=None)
+        geometry = ArmGeometry(
+            obstacle_center=None,
+            upper_left_wire_center=(-4.0, 20.0),
+        )
         expected_angles = (20.0, -30.0)
         _, target = forward_kinematics(*expected_angles, geometry=geometry)
         result = inverse_kinematics(target, geometry)
