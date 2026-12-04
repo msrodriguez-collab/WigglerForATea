@@ -18,9 +18,9 @@ from arm_physical_test import run_direction_test
 from components.cup_arm import forward_kinematics, solve_path
 
 
-FRAME_DELAY_SECONDS = 0.07
+FRAME_DELAY_SECONDS = 0.07 / 1.5
 GRIPPER_CLOSED_ANGLE_DEG = 0.0
-GRIPPER_OPEN_ANGLE_DEG = 90.0
+GRIPPER_OPEN_ANGLE_DEG = -90.0
 
 
 def _confirm(message):
@@ -90,7 +90,7 @@ def _run_right_pocket_pickup(arm):
     release_hand = forward_kinematics(*release_pose, arm.geometry)[1]
     print(f"Target {cup}; near-straight release point {release_hand}.")
     print(
-        "Gripper angles: open 90 degrees, closed 0 degrees."
+        "Gripper angles: open -90 degrees, closed 0 degrees."
     )
     print(
         f"After release, the hand moves left, then retracts to "

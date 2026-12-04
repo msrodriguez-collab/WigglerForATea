@@ -14,6 +14,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 TEST_DELTA_DEG = 10.0
+GRIPPER_TEST_CENTER_DEG = -45.0
 PAUSE_SECONDS = 0.5
 
 
@@ -58,15 +59,20 @@ def _test_joint(arm, name):
         cw_note = "Elbow CW from above"
         ccw_note = "Elbow CCW from above"
     else:
-        cw = (0.0, 0.0, TEST_DELTA_DEG)
-        ccw = (0.0, 0.0, -TEST_DELTA_DEG)
+        cw = (0.0, 0.0, GRIPPER_TEST_CENTER_DEG + TEST_DELTA_DEG)
+        ccw = (0.0, 0.0, GRIPPER_TEST_CENTER_DEG - TEST_DELTA_DEG)
         cw_note = "Gripper CW viewed from horn side"
         ccw_note = "Gripper CCW viewed from horn side"
 
     _move_and_pause(arm, *cw, cw_note)
-    _move_and_pause(arm, 0.0, 0.0, 0.0, f"Return to center after {name} CW")
+    gripper_center = GRIPPER_TEST_CENTER_DEG if name == "gripper" else 0.0
+    _move_and_pause(
+        arm, 0.0, 0.0, gripper_center, f"Return to center after {name} CW"
+    )
     _move_and_pause(arm, *ccw, ccw_note)
-    _move_and_pause(arm, 0.0, 0.0, 0.0, f"Return to center after {name} CCW")
+    _move_and_pause(
+        arm, 0.0, 0.0, gripper_center, f"Return to center after {name} CCW"
+    )
 
 
 def run_direction_test(arm):
@@ -102,8 +108,8 @@ def main():
         )
 
         print(
-            "Physical direction check: ten-degree movements from the "
-            "configured 0-degree center."
+            "Physical direction check: arm joints use zero-degree centers; "
+            "the gripper is tested around -45 degrees."
         )
         print(
             "This is not a full-range or load test. Verify the horn starts "

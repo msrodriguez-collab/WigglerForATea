@@ -182,11 +182,13 @@ class CupArmKinematicsTests(unittest.TestCase):
         with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
             arm = CupArm(board)
             arm.set_joint_angles(10.0, -20.0)
-            arm.set_gripper_angle(90.0)
+            arm.set_gripper_angle(-90.0)
 
         self.assertAlmostEqual(arm.shoulder.angle, -20.0 + 10.0 * (60.0 / 45.0))
         self.assertAlmostEqual(arm.elbow.angle, 5.0 + 20.0 * (75.0 / 45.0))
-        self.assertEqual(arm.gripper.angle, 90.0)
+        self.assertEqual(arm.gripper.angle, -90.0)
+        arm.set_gripper_angle(0.0)
+        self.assertEqual(arm.gripper.angle, 0.0)
         self.assertFalse(arm.shoulder.options["clamp_angle"])
         self.assertFalse(arm.elbow.options["clamp_angle"])
         self.assertFalse(arm.gripper.options["clamp_angle"])
@@ -216,7 +218,9 @@ class CupArmKinematicsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Shoulder angle exceeds"):
                 arm.set_joint_angles(111.0, 0.0)
             with self.assertRaisesRegex(ValueError, "Gripper angle exceeds"):
-                arm.set_gripper_angle(91.0)
+                arm.set_gripper_angle(1.0)
+            with self.assertRaisesRegex(ValueError, "Gripper angle exceeds"):
+                arm.set_gripper_angle(-91.0)
 
     def test_servo_driver_can_bypass_angle_clamp_for_calibration(self):
         fake_board_module = ModuleType("board")
