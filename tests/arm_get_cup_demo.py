@@ -20,6 +20,23 @@ from components.cup_arm import ArmGeometry, forward_kinematics, solve_path
 from arm_path_plans import make_right_pocket_pickup_plan
 
 
+ANIMATION_FPS = 18
+GRIPPER_OPEN_ANGLE_DEG = -90.0
+GRIPPER_CLOSED_ANGLE_DEG = 0.0
+
+
+def _gripper_transition_frames(pose, start_angle, end_angle, state, frame_count=6):
+    return [
+        (
+            pose[0],
+            pose[1],
+            start_angle + (end_angle - start_angle) * index / frame_count,
+            state,
+        )
+        for index in range(1, frame_count + 1)
+    ]
+
+
 def main():
     geometry = ArmGeometry()
     (
@@ -27,24 +44,83 @@ def main():
         cup,
         release_pose,
         retract_points,
-        _,
-        _,
+        cup_pose,
+        release_index,
+        retract_geometry,
     ) = make_right_pocket_pickup_plan(geometry)
     _, release_hand = forward_kinematics(*release_pose, geometry)
-    retract_plan = solve_path(retract_points, geometry, preferred_elbow_branch=-1)
-    contracted_hand = retract_points[-1]
-    poses.extend([release_pose] * 12)
-    poses.extend(
-        (solution.shoulder_deg, solution.elbow_deg)
-        for solution in retract_plan[1:]
+    retract_plan = solve_path(
+        retract_points, retract_geometry, preferred_elbow_branch=-1
     )
-    poses.extend([poses[-1]] * 12)
+    contracted_hand = retract_points[-1]
+    cup_index = poses.index(cup_pose)
     frames = []
-    for shoulder, elbow in poses:
+    for index, (shoulder, elbow) in enumerate(poses):
+        if index < cup_index:
+            frames.append(
+                (shoulder, elbow, GRIPPER_OPEN_ANGLE_DEG, "open")
+            )
+        elif index == cup_index:
+            pose = (shoulder, elbow)
+            frames.append((*pose, GRIPPER_OPEN_ANGLE_DEG, "open"))
+            frames.extend(
+                _gripper_transition_frames(
+                    pose,
+                    GRIPPER_OPEN_ANGLE_DEG,
+                    GRIPPER_CLOSED_ANGLE_DEG,
+                    "closing",
+                )
+            )
+        elif index < release_index:
+            frames.append(
+                (shoulder, elbow, GRIPPER_CLOSED_ANGLE_DEG, "closed")
+            )
+        else:
+            pose = (shoulder, elbow)
+            frames.append((*pose, GRIPPER_CLOSED_ANGLE_DEG, "closed"))
+            frames.extend(
+                _gripper_transition_frames(
+                    pose,
+                    GRIPPER_CLOSED_ANGLE_DEG,
+                    GRIPPER_OPEN_ANGLE_DEG,
+                    "opening",
+                )
+            )
+
+    retract_midpoint = len(retract_plan) // 2
+    for index, solution in enumerate(retract_plan[1:], start=1):
+        pose = (solution.shoulder_deg, solution.elbow_deg)
+        if index < retract_midpoint:
+            frames.append((*pose, GRIPPER_OPEN_ANGLE_DEG, "open"))
+        elif index == retract_midpoint:
+            frames.append((*pose, GRIPPER_OPEN_ANGLE_DEG, "open"))
+            frames.extend(
+                _gripper_transition_frames(
+                    pose,
+                    GRIPPER_OPEN_ANGLE_DEG,
+                    GRIPPER_CLOSED_ANGLE_DEG,
+                    "closing",
+                )
+            )
+        else:
+            frames.append((*pose, GRIPPER_CLOSED_ANGLE_DEG, "closed"))
+    frames.extend([(*frames[-1][:2], GRIPPER_CLOSED_ANGLE_DEG, "closed")] * 12)
+
+    articulated_frames = []
+    for shoulder, elbow, gripper_angle, gripper_state in frames:
         elbow_position, hand_position = forward_kinematics(
             shoulder, elbow, geometry
         )
-        frames.append((shoulder, elbow, elbow_position, hand_position))
+        articulated_frames.append(
+            (
+                shoulder,
+                elbow,
+                gripper_angle,
+                gripper_state,
+                elbow_position,
+                hand_position,
+            )
+        )
 
     figure, axes = plt.subplots(figsize=(8, 8))
     axes.set_title(
@@ -57,7 +133,7 @@ def main():
         geometry.minimum_hand_x_inches,
         color="tab:red",
         linestyle="--",
-        label="Left table edge (hand stays right)",
+        label="Left table edge (cup-held path limit)",
     )
     if geometry.obstacle_center is not None:
         axes.add_patch(
@@ -119,24 +195,32 @@ def main():
     figure.tight_layout()
 
     def update(index):
-        shoulder, elbow_angle, elbow, hand = frames[index]
+        (
+            shoulder,
+            elbow_angle,
+            gripper_angle,
+            gripper_state,
+            elbow,
+            hand,
+        ) = articulated_frames[index]
         upper_line.set_data([0.0, elbow[0]], [0.0, elbow[1]])
         forearm_line.set_data([elbow[0], hand[0]], [elbow[1], hand[1]])
         hand_point.set_data([hand[0]], [hand[1]])
         angle_label.set_text(
-            f"shoulder {shoulder:.1f}°   elbow {elbow_angle:.1f}°"
+            f"shoulder {shoulder:.1f}°   elbow {elbow_angle:.1f}°   "
+            f"gripper {gripper_state} ({gripper_angle:.0f}°)"
         )
         return upper_line, forearm_line, hand_point, angle_label
 
     animation = FuncAnimation(
         figure,
         update,
-        frames=len(frames),
-        interval=1000 / 12,
+        frames=len(articulated_frames),
+        interval=1000 / ANIMATION_FPS,
         blit=True,
     )
     output = Path(__file__).with_name("arm_get_cup.gif")
-    animation.save(output, writer=PillowWriter(fps=12))
+    animation.save(output, writer=PillowWriter(fps=ANIMATION_FPS))
     plt.close(figure)
     print(f"Saved motion demo to {output}")
 

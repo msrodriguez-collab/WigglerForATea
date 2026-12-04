@@ -1,5 +1,6 @@
 """Reusable, IK-checked paths for simulated and physical arm tests."""
 
+from dataclasses import replace
 import math
 
 from components.cup_arm import (
@@ -20,11 +21,17 @@ def interpolate_hand_segment(start, end, point_count):
 
 
 def make_right_pocket_pickup_plan(geometry):
-    cup = (17.25, 13.0)
+    cup = (17.25, 12.0)
     release_hand = (0.0, 21.0)
     left_waypoint = (-1.25, 21.0)
-    clearance_waypoint = (-2.0, 19.0)
+    clearance_waypoint = (-3.0, 17.0)
     pullback_target = (0.0, 14.5)
+    retract_geometry = replace(
+        geometry,
+        minimum_hand_x_inches=min(
+            geometry.minimum_hand_x_inches, clearance_waypoint[0]
+        ),
+    )
     cup_solution = next(
         solution
         for solution in inverse_kinematics(cup, geometry).usable_solutions
@@ -66,7 +73,7 @@ def make_right_pocket_pickup_plan(geometry):
         clearance_waypoint, pullback_target, point_count=60
     )[1:]
     retract_plan = solve_path(
-        retract_points, geometry, preferred_elbow_branch=-1
+        retract_points, retract_geometry, preferred_elbow_branch=-1
     )
     release_pose = (
         carry_plan[-1].shoulder_deg,
@@ -109,7 +116,15 @@ def make_right_pocket_pickup_plan(geometry):
 
     cup_pose = (cup_solution.shoulder_deg, cup_solution.elbow_deg)
     release_index = len(poses) - 1
-    return poses, cup, release_pose, retract_points, cup_pose, release_index
+    return (
+        poses,
+        cup,
+        release_pose,
+        retract_points,
+        cup_pose,
+        release_index,
+        retract_geometry,
+    )
 
 
 def make_base_inward_path(geometry, point_count=31):

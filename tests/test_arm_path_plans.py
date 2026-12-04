@@ -51,9 +51,10 @@ class ArmPathPlanTests(unittest.TestCase):
             retract_points,
             cup_pose,
             release_index,
+            retract_geometry,
         ) = make_right_pocket_pickup_plan(geometry)
 
-        self.assertEqual(cup, (17.25, 13.0))
+        self.assertEqual(cup, (17.25, 12.0))
         self.assertIn(cup_pose, poses)
         start_hand = forward_kinematics(*poses[0], geometry)[1]
         self.assertAlmostEqual(start_hand[0], retract_points[-1][0])
@@ -84,7 +85,7 @@ class ArmPathPlanTests(unittest.TestCase):
         )
         self.assertEqual(retract_points[0], release_hand)
         self.assertEqual(retract_points[10], (-1.25, 21.0))
-        self.assertEqual(retract_points[20], (-2.0, 19.0))
+        self.assertEqual(retract_points[20], (-3.0, 17.0))
         self.assertEqual(retract_points[-1], (0.0, 14.5))
         self.assertTrue(
             all(
@@ -94,6 +95,10 @@ class ArmPathPlanTests(unittest.TestCase):
         )
         self.assertEqual(
             min(point[0] for point in retract_points),
+            retract_geometry.minimum_hand_x_inches,
+        )
+        self.assertLess(
+            retract_geometry.minimum_hand_x_inches,
             geometry.minimum_hand_x_inches,
         )
         self.assertTrue(
@@ -103,7 +108,7 @@ class ArmPathPlanTests(unittest.TestCase):
             )
         )
         retract_plan = solve_path(
-            retract_points, geometry, preferred_elbow_branch=-1
+            retract_points, retract_geometry, preferred_elbow_branch=-1
         )
         self.assertTrue(all(solution.usable for solution in retract_plan))
         self.assertAlmostEqual(poses[0][0], retract_plan[-1].shoulder_deg)

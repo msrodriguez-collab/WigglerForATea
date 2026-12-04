@@ -18,7 +18,7 @@ from arm_physical_test import run_direction_test
 from components.cup_arm import forward_kinematics, solve_path
 
 
-FRAME_DELAY_SECONDS = 0.04
+FRAME_DELAY_SECONDS = 0.04 / 1.5
 GRIPPER_CLOSED_ANGLE_DEG = 0.0
 GRIPPER_OPEN_ANGLE_DEG = -90.0
 
@@ -79,6 +79,7 @@ def _run_right_pocket_pickup(arm):
         retract_points,
         cup_pose,
         release_index,
+        retract_geometry,
     ) = make_right_pocket_pickup_plan(arm.geometry)
     cup_index = next(
         index
@@ -116,7 +117,19 @@ def _run_right_pocket_pickup(arm):
             print("At release point; opening the gripper.")
             arm.set_gripper_angle(GRIPPER_OPEN_ANGLE_DEG)
             time.sleep(0.5)
-    arm.move_along_path(retract_points, delay_s=FRAME_DELAY_SECONDS)
+    midpoint = len(retract_points) // 2
+    arm.move_along_path(
+        retract_points[: midpoint + 1],
+        delay_s=FRAME_DELAY_SECONDS,
+        geometry=retract_geometry,
+    )
+    print("Halfway through retract; closing the gripper.")
+    arm.set_gripper_angle(GRIPPER_CLOSED_ANGLE_DEG)
+    arm.move_along_path(
+        retract_points[midpoint:],
+        delay_s=FRAME_DELAY_SECONDS,
+        geometry=retract_geometry,
+    )
     print(f"Cup released; arm retracted to {retract_points[-1]}.")
 
 
