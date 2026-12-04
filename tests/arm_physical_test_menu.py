@@ -19,8 +19,8 @@ from components.cup_arm import forward_kinematics, solve_path
 
 
 FRAME_DELAY_SECONDS = 0.07
-GRIPPER_CLOSED_COMMAND_DEG = 70.0
-GRIPPER_OPEN_COMMAND_DEG = -70.0
+GRIPPER_CLOSED_ANGLE_DEG = 0.0
+GRIPPER_OPEN_ANGLE_DEG = 90.0
 
 
 def _confirm(message):
@@ -90,7 +90,7 @@ def _run_right_pocket_pickup(arm):
     release_hand = forward_kinematics(*release_pose, arm.geometry)[1]
     print(f"Target {cup}; near-straight release point {release_hand}.")
     print(
-        "Gripper servo commands: open -70 degrees, closed +70 degrees."
+        "Gripper angles: open 90 degrees, closed 0 degrees."
     )
     print(
         f"After release, the hand moves left, then retracts to "
@@ -101,23 +101,23 @@ def _run_right_pocket_pickup(arm):
         "starts straight-forward, and ensure the guard and route are clear"
     )
 
-    arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
+    arm.set_gripper_angle(GRIPPER_OPEN_ANGLE_DEG)
     for index, (shoulder, elbow) in enumerate(poses):
         arm.set_joint_angles(shoulder, elbow)
         time.sleep(FRAME_DELAY_SECONDS)
         if index == cup_index:
             _confirm(
                 "The gripper is at the cup. Confirm alignment and keep hands "
-                "clear; Enter will close it to command +70 degrees"
+                "clear; Enter will close it to 0 degrees"
             )
-            arm.set_gripper_servo_position(GRIPPER_CLOSED_COMMAND_DEG)
+            arm.set_gripper_angle(GRIPPER_CLOSED_ANGLE_DEG)
             time.sleep(0.5)
         if index == release_index:
             _confirm(
                 "The cup is at the near-straight set-down point. Ensure the "
                 "spot is safe; Enter will release it"
             )
-            arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
+            arm.set_gripper_angle(GRIPPER_OPEN_ANGLE_DEG)
             time.sleep(0.5)
             _confirm(
                 "The cup is released; press Enter to move slightly left, then "
@@ -161,9 +161,8 @@ def main():
             _confirm(
                 "Unload and support the arm; keep clear of all pinch points"
             )
-            arm.shoulder.set_pos(0)
-            arm.elbow.set_pos(0)
-            arm.set_gripper_servo_position(0)
+            arm.set_joint_angles(0, 0)
+            arm.set_gripper_angle(GRIPPER_CLOSED_ANGLE_DEG)
             run_direction_test(arm)
         elif selection == 2:
             _run_base_inward_test(arm)

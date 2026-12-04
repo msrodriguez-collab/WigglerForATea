@@ -1,3 +1,5 @@
+import math
+
 import board
 import busio
 from adafruit_pca9685 import PCA9685 as AdafruitPCA9685
@@ -104,6 +106,7 @@ class PCA9685Servo:
         max_angle=180,
         min_pulse_us=500,
         max_pulse_us=2500,
+        clamp_angle=True,
     ):
         if min_angle >= max_angle:
             raise ValueError("min_angle must be less than max_angle")
@@ -116,16 +119,22 @@ class PCA9685Servo:
         self.max_angle = max_angle
         self.min_pulse_us = min_pulse_us
         self.max_pulse_us = max_pulse_us
+        self.clamp_angle = clamp_angle
         self.angle = None
 
     def set_pos(self, angle):
-        angle = max(self.min_angle, min(self.max_angle, angle))
+        if not math.isfinite(angle):
+            raise ValueError("angle must be finite")
+        if self.clamp_angle:
+            angle = max(self.min_angle, min(self.max_angle, angle))
         angle_fraction = (angle - self.min_angle) / (self.max_angle - self.min_angle)
         pulse_us = self.min_pulse_us + angle_fraction * (
             self.max_pulse_us - self.min_pulse_us
         )
         period_us = 1_000_000 / self.pca.frequency
         duty_cycle = round(pulse_us * 0xFFFF / period_us)
+        if not 0 <= duty_cycle <= 0xFFFF:
+            raise ValueError("angle produces a duty cycle outside PCA9685 limits")
 
         self.pca.set_duty_cycle(self.channel, duty_cycle)
         self.angle = angle
