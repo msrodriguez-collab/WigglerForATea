@@ -40,7 +40,7 @@ def _select_servo():
 def _read_angle(joint_name):
     while True:
         if joint_name == "gripper":
-            angle_label = "Gripper angle (0 closed, 90 open)"
+            angle_label = "Gripper angle (-90 open, 0 closed)"
         else:
             angle_label = f"{joint_name.title()} angle relative to straight"
         value = input(f"{angle_label} in degrees (q to cancel): ").strip()

@@ -87,7 +87,7 @@ class ArmGeometry:
 DEFAULT_GEOMETRY = ArmGeometry()
 DEFAULT_SERVO_ANGLE_LIMIT_DEG = 90.0
 DEFAULT_JOINT_LIMITS: JointLimits = ((-110.0, 110.0), (-110.0, 110.0))
-DEFAULT_GRIPPER_ANGLE_LIMITS = (0.0, 90.0)
+DEFAULT_GRIPPER_ANGLE_LIMITS = (-90.0, 0.0)
 DEFAULT_CALIBRATION_PROFILE = ArmCalibrationProfile(
     shoulder=ServoAngleCalibration(
         command_at_zero_deg=-20.0,
@@ -435,7 +435,7 @@ class CupArm:
     def move_along_path(
         self,
         points: Sequence[Point],
-        delay_s: float = 0.05,
+        delay_s: float = 1.0 / 30.0,
         preferred_elbow_branch: int = -1,
     ) -> Tuple[IKSolution, ...]:
         if not math.isfinite(delay_s) or delay_s < 0:
@@ -453,7 +453,7 @@ class CupArm:
         return plan
 
     def set_gripper_angle(self, angle_deg: float) -> None:
-        """Set the gripper angle; zero is closed and 90 degrees is open."""
+        """Set the gripper angle; -90 degrees is open and zero is closed."""
         _require_finite(angle_deg, "gripper angle")
         minimum, maximum = DEFAULT_GRIPPER_ANGLE_LIMITS
         if not minimum <= angle_deg <= maximum:
