@@ -388,9 +388,16 @@ class CupArm:
     def solve(self, target: Point) -> IKResult:
         return inverse_kinematics(target, self.geometry, self.joint_limits)
 
-    def set_joint_angles(self, shoulder_deg: float, elbow_deg: float) -> None:
+    def set_joint_angles(
+        self,
+        shoulder_deg: float,
+        elbow_deg: float,
+        *,
+        geometry: Optional[ArmGeometry] = None,
+    ) -> None:
+        motion_geometry = self.geometry if geometry is None else geometry
         _validate_requested_angles(
-            shoulder_deg, elbow_deg, self.geometry, self.joint_limits
+            shoulder_deg, elbow_deg, motion_geometry, self.joint_limits
         )
         self._command_calibrated_angle("shoulder", shoulder_deg)
         self._command_calibrated_angle("elbow", elbow_deg)
@@ -437,17 +444,24 @@ class CupArm:
         points: Sequence[Point],
         delay_s: float = 1.0 / 30.0,
         preferred_elbow_branch: int = -1,
+        *,
+        geometry: Optional[ArmGeometry] = None,
     ) -> Tuple[IKSolution, ...]:
         if not math.isfinite(delay_s) or delay_s < 0:
             raise ValueError("delay_s must be finite and nonnegative")
+        path_geometry = self.geometry if geometry is None else geometry
         plan = solve_path(
             points,
-            self.geometry,
+            path_geometry,
             self.joint_limits,
             preferred_elbow_branch,
         )
         for solution in plan:
-            self.set_joint_angles(solution.shoulder_deg, solution.elbow_deg)
+            self.set_joint_angles(
+                solution.shoulder_deg,
+                solution.elbow_deg,
+                geometry=path_geometry,
+            )
             if delay_s:
                 time.sleep(delay_s)
         return plan

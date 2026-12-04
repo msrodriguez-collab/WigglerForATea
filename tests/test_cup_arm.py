@@ -1,5 +1,6 @@
 import importlib
 import math
+from dataclasses import replace
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
@@ -221,6 +222,28 @@ class CupArmKinematicsTests(unittest.TestCase):
                 arm.set_gripper_angle(1.0)
             with self.assertRaisesRegex(ValueError, "Gripper angle exceeds"):
                 arm.set_gripper_angle(-91.0)
+
+    def test_path_geometry_override_is_scoped_to_the_requested_path(self):
+        fake_pca_module = ModuleType("components.pca9685")
+        fake_pca_module.PCA9685Servo = _RecordingServo
+        board = SimpleNamespace(frequency=50)
+
+        with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
+            arm = CupArm(board)
+            post_release_geometry = replace(
+                arm.geometry, minimum_hand_x_inches=-3.0
+            )
+            post_release_plan = arm.move_along_path(
+                ((-3.0, 17.0),),
+                delay_s=0,
+                geometry=post_release_geometry,
+            )
+
+        with self.assertRaisesRegex(ValueError, "left table edge"):
+            arm.set_joint_angles(
+                post_release_plan[0].shoulder_deg,
+                post_release_plan[0].elbow_deg,
+            )
 
     def test_servo_driver_can_bypass_angle_clamp_for_calibration(self):
         fake_board_module = ModuleType("board")
