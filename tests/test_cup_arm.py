@@ -1,3 +1,4 @@
+import importlib
 import math
 from pathlib import Path
 import sys
@@ -13,8 +14,8 @@ if str(PROJECT_ROOT) not in sys.path:
 from components.cup_arm import (
     ArmGeometry,
     CupArm,
+    DEFAULT_CALIBRATION_PROFILE,
     DEFAULT_JOINT_LIMITS,
-    SERVO_COMMANDS_PER_JOINT_DEGREE,
     circular_path,
     forward_kinematics,
     inverse_kinematics,
@@ -66,9 +67,6 @@ class CupArmKinematicsTests(unittest.TestCase):
         self.assertEqual(
             DEFAULT_JOINT_LIMITS,
             ((-110.0, 110.0), (-110.0, 110.0)),
-        )
-        self.assertAlmostEqual(
-            110.0 * SERVO_COMMANDS_PER_JOINT_DEGREE, 90.0
         )
         near_target = inverse_kinematics((0, 14.5))
         self.assertEqual(len(near_target.usable_solutions), 1)
@@ -163,32 +161,116 @@ class CupArmKinematicsTests(unittest.TestCase):
         ]
         self.assertEqual(len(matched), 1)
 
-    def test_joint_angles_use_observed_servo_directions(self):
+    def test_default_calibration_uses_observed_offsets_and_directions(self):
+        fake_pca_module = ModuleType("components.pca9685")
+        fake_pca_module.PCA9685Servo = _RecordingServo
+        board = SimpleNamespace(frequency=50)
+
+        self.assertEqual(
+            DEFAULT_CALIBRATION_PROFILE.shoulder.to_servo_command(0), -20.0
+        )
+        self.assertAlmostEqual(
+            DEFAULT_CALIBRATION_PROFILE.shoulder.to_servo_command(45), 40.0
+        )
+        self.assertEqual(
+            DEFAULT_CALIBRATION_PROFILE.elbow.to_servo_command(0), 5.0
+        )
+        self.assertAlmostEqual(
+            DEFAULT_CALIBRATION_PROFILE.elbow.to_servo_command(45), -70.0
+        )
+
+        with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
+            arm = CupArm(board)
+            arm.set_joint_angles(10.0, -20.0)
+            arm.set_gripper_angle(90.0)
+
+        self.assertAlmostEqual(arm.shoulder.angle, -20.0 + 10.0 * (60.0 / 45.0))
+        self.assertAlmostEqual(arm.elbow.angle, 5.0 + 20.0 * (75.0 / 45.0))
+        self.assertEqual(arm.gripper.angle, 90.0)
+        self.assertFalse(arm.shoulder.options["clamp_angle"])
+        self.assertFalse(arm.elbow.options["clamp_angle"])
+        self.assertFalse(arm.gripper.options["clamp_angle"])
+
+    def test_calibration_test_path_bypasses_joint_limits(self):
         fake_pca_module = ModuleType("components.pca9685")
         fake_pca_module.PCA9685Servo = _RecordingServo
         board = SimpleNamespace(frequency=50)
 
         with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
             arm = CupArm(board)
-            arm.set_joint_angles(10.0, -20.0)
-            arm.set_gripper_servo_position(90.0)
+            arm.set_calibrated_angle_for_test("shoulder", 120.0)
+            arm.set_calibrated_angle_for_test("elbow", 120.0)
+            arm.set_calibrated_angle_for_test("gripper", 120.0)
 
-        self.assertAlmostEqual(
-            arm.shoulder.angle, 10.0 * SERVO_COMMANDS_PER_JOINT_DEGREE
-        )
-        self.assertAlmostEqual(
-            arm.elbow.angle, 20.0 * SERVO_COMMANDS_PER_JOINT_DEGREE
-        )
-        self.assertLessEqual(abs(arm.shoulder.angle), 90.0)
-        self.assertLessEqual(abs(arm.elbow.angle), 90.0)
-        self.assertEqual(arm.gripper.angle, 90.0)
-        self.assertEqual(arm.gripper.options["min_angle"], -90.0)
-        self.assertEqual(arm.gripper.options["max_angle"], 90.0)
-        self.assertAlmostEqual(
-            arm.gripper.options["min_pulse_us"], 833.333333, places=6
-        )
-        self.assertAlmostEqual(
-            arm.gripper.options["max_pulse_us"], 2166.666667, places=6
+        self.assertAlmostEqual(arm.shoulder.angle, 140.0)
+        self.assertAlmostEqual(arm.elbow.angle, -195.0)
+        self.assertAlmostEqual(arm.gripper.angle, 120.0)
+
+    def test_normal_joint_interface_keeps_mechanical_limits(self):
+        fake_pca_module = ModuleType("components.pca9685")
+        fake_pca_module.PCA9685Servo = _RecordingServo
+        board = SimpleNamespace(frequency=50)
+
+        with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
+            arm = CupArm(board)
+            with self.assertRaisesRegex(ValueError, "Shoulder angle exceeds"):
+                arm.set_joint_angles(111.0, 0.0)
+            with self.assertRaisesRegex(ValueError, "Gripper angle exceeds"):
+                arm.set_gripper_angle(91.0)
+
+    def test_servo_driver_can_bypass_angle_clamp_for_calibration(self):
+        fake_board_module = ModuleType("board")
+        fake_board_module.SCL = object()
+        fake_board_module.SDA = object()
+        fake_busio_module = ModuleType("busio")
+        fake_adafruit_module = ModuleType("adafruit_pca9685")
+        fake_adafruit_module.PCA9685 = type("PCA9685", (), {})
+
+        with patch.dict(
+            sys.modules,
+            {
+                "board": fake_board_module,
+                "busio": fake_busio_module,
+                "adafruit_pca9685": fake_adafruit_module,
+            },
+        ):
+            driver_module = importlib.import_module("components.pca9685")
+            board = SimpleNamespace(
+                frequency=50,
+                written_duty_cycles=[],
+            )
+            board.set_duty_cycle = (
+                lambda channel, duty: board.written_duty_cycles.append(
+                    (channel, duty)
+                )
+            )
+            servo = driver_module.PCA9685Servo(
+                board,
+                13,
+                min_angle=-90,
+                max_angle=90,
+                min_pulse_us=833.3333333333334,
+                max_pulse_us=2166.6666666666665,
+                clamp_angle=False,
+            )
+            bounded_servo = driver_module.PCA9685Servo(
+                board,
+                14,
+                min_angle=-90,
+                max_angle=90,
+                min_pulse_us=833.3333333333334,
+                max_pulse_us=2166.6666666666665,
+            )
+
+        servo.set_pos(140)
+        bounded_servo.set_pos(140)
+
+        self.assertEqual(servo.angle, 140)
+        self.assertEqual(bounded_servo.angle, 90)
+        self.assertEqual(board.written_duty_cycles[0][0], 13)
+        self.assertGreater(
+            board.written_duty_cycles[0][1],
+            round(2166.6666666666665 * 0xFFFF / 20_000),
         )
 
 

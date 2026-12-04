@@ -1,4 +1,4 @@
-"""Manually command one cup-arm servo and inspect its physical movement."""
+"""Test calibrated cup-arm joint angles on a real PCA9685."""
 
 import argparse
 import math
@@ -37,12 +37,13 @@ def _select_servo():
         print("Enter 1, 2, 3, or 4.")
 
 
-def _read_angle(servo):
+def _read_angle(joint_name):
     while True:
-        value = input(
-            f"Servo-command angle in degrees "
-            f"[{servo.min_angle:g} to {servo.max_angle:g}] (q to cancel): "
-        ).strip()
+        if joint_name == "gripper":
+            angle_label = "Gripper angle (0 closed, 90 open)"
+        else:
+            angle_label = f"{joint_name.title()} angle relative to straight"
+        value = input(f"{angle_label} in degrees (q to cancel): ").strip()
         if value.lower() == "q":
             return None
         try:
@@ -53,22 +54,7 @@ def _read_angle(servo):
         if not math.isfinite(angle):
             print("Angle must be finite.")
             continue
-        if not servo.min_angle <= angle <= servo.max_angle:
-            print(
-                f"Angle must be between {servo.min_angle:g} and "
-                f"{servo.max_angle:g} degrees."
-            )
-            continue
         return angle
-
-
-def _pulse_width_us(servo, angle):
-    fraction = (angle - servo.min_angle) / (
-        servo.max_angle - servo.min_angle
-    )
-    return servo.min_pulse_us + fraction * (
-        servo.max_pulse_us - servo.min_pulse_us
-    )
 
 
 def main():
@@ -98,27 +84,29 @@ def main():
             elbow_channel=args.elbow_channel,
             gripper_channel=args.gripper_channel,
         )
-        servos = {
-            1: ("Shoulder", arm.shoulder),
-            2: ("Elbow", arm.elbow),
-            3: ("Gripper", arm.gripper),
+        joints = {
+            1: ("Shoulder", "shoulder"),
+            2: ("Elbow", "elbow"),
+            3: ("Gripper", "gripper"),
         }
+        print(
+            "Using the default calibration profile. Test mode bypasses arm "
+            "joint limits; enter angles gradually and keep clear."
+        )
 
         while True:
             selection = _select_servo()
             if selection == 4:
                 return
 
-            name, servo = servos[selection]
-            angle = _read_angle(servo)
+            name, joint = joints[selection]
+            angle = _read_angle(joint)
             if angle is None:
                 continue
 
-            pulse = _pulse_width_us(servo, angle)
-            servo.set_pos(angle)
+            arm.set_calibrated_angle_for_test(joint, angle)
             print(
-                f"{name} channel {servo.channel}: commanded "
-                f"{angle:+.1f} degrees directly, pulse {pulse:.0f} us."
+                f"{name}: commanded calibrated angle {angle:+.1f} degrees."
             )
             print(
                 "This is the commanded position, not a sensor measurement "
