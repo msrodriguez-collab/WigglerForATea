@@ -56,8 +56,8 @@ import time
 #   Channel 0 -> Red LED 1
 #   Channel 1 -> Green LED 1
 #   Channel 2 -> Blue LED 1
-#   Channel 3 -> Green LED 2
-#   Channel 4 -> Red LED 2
+#   Channel 3 -> Red LED 2
+#   Channel 4 -> Green LED 2
 #   Channel 5 -> Blue LED 2
 #   Channel 6 -> Milk Tea Pump
 #   Channel 7 -> Matcha Tea Pump
@@ -98,7 +98,9 @@ colors = {
     "milk": 0xFFFFFF,
 
     "red": 0xFF0000,
-    "yellow": 0xFFD900
+    "yellow": 0xFFD900,
+    "green": 0x00FF00,
+    "off": 0x000000,
 }
 
 boba_amount_converter = {
@@ -210,6 +212,8 @@ try:
     #after this, we need to implement code to move the arm as needed
     #during this process, we should take a temperature reading and give a warning if needed
     #I will leave the specifics up to Michael
+    # Set indicator LED green when drink is ready for pickup
+    indicator_led.set_color(colors["green"])
 finally:
     # Ensure all DC motors/pumps are stopped on exit or error
     taro_pump.set_speed(0)
@@ -226,5 +230,7 @@ finally:
     #cleanup 
     scale.cleanup()
     ultrasonic_sensor.cleanup()
+    flavor_led.set_color(colors["off"])
+    indicator_led.set_color(colors["off"])
     led_motor_board.cleanup()
     servoboard.cleanup()
