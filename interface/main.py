@@ -203,6 +203,10 @@ try:
     time.sleep(5)  # Stir for 5 seconds
     stirring_motor.set_speed(0)  # Stop stirring
 
+    # Raise stirring arm back to its original position
+    stirring_servo.set_angle(0)
+    time.sleep(0.5)  # Give the servo time to fully retract
+
     #after this, we need to implement code to move the arm as needed
     #during this process, we should take a temperature reading and give a warning if needed
     #I will leave the specifics up to Michael
@@ -218,6 +222,7 @@ finally:
     armpivot.set_angle(0)
     armelbow.set_angle(0)
     armclaw.set_angle(0)
+    time.sleep(0.5)
     #cleanup 
     scale.cleanup()
     ultrasonic_sensor.cleanup()
