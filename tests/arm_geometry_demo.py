@@ -34,7 +34,7 @@ def main():
         geometry.minimum_hand_x_inches,
         color="tab:red",
         linestyle="--",
-        label="Hand must stay right of X=-2 in",
+        label="Cup-held path stays right of X=-2 in",
     )
 
     shoulder = (0, 0)

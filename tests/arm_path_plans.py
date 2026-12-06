@@ -1,5 +1,6 @@
 """Reusable, IK-checked paths for simulated and physical arm tests."""
 
+from dataclasses import replace
 import math
 
 from components.cup_arm import (
@@ -7,20 +8,6 @@ from components.cup_arm import (
     inverse_kinematics,
     solve_path,
 )
-
-
-def interpolate_joint_segment(start, end, frame_count=24):
-    frames = []
-    for index in range(frame_count):
-        fraction = index / frame_count
-        eased = fraction * fraction * (3 - 2 * fraction)
-        frames.append(
-            (
-                start[0] + (end[0] - start[0]) * eased,
-                start[1] + (end[1] - start[1]) * eased,
-            )
-        )
-    return frames
 
 
 def interpolate_hand_segment(start, end, point_count):
@@ -34,43 +21,85 @@ def interpolate_hand_segment(start, end, point_count):
 
 
 def make_right_pocket_pickup_plan(geometry):
-    cup = (18.0, 14.0)
-    extended_pose = (-45.0, -10.0)
+    cup = (17.25, 12.0)
+    release_hand = (0.0, 21.0)
+    left_waypoint = (-3.0, 21.0)
+    clearance_waypoint = (-4.0, 16.0)
+    pullback_target = (0.0, 14.0)
+    retract_geometry = replace(
+        geometry,
+        minimum_hand_x_inches=min(
+            geometry.minimum_hand_x_inches, clearance_waypoint[0]
+        ),
+    )
     cup_solution = next(
         solution
         for solution in inverse_kinematics(cup, geometry).usable_solutions
         if solution.elbow_branch == -1
     )
-    _, extended_hand = forward_kinematics(*extended_pose, geometry)
-    left_waypoint = (extended_hand[0] - 2.0, extended_hand[1])
-    baseward_waypoint = (left_waypoint[0], left_waypoint[1] - 1.5)
-    retract_points = interpolate_hand_segment(
-        extended_hand, left_waypoint, point_count=20
-    ) + interpolate_hand_segment(
-        left_waypoint, baseward_waypoint, point_count=15
-    )[1:]
-    retract_plan = solve_path(
-        retract_points, geometry, preferred_elbow_branch=-1
+    carry_points = interpolate_hand_segment(cup, release_hand, point_count=100)
+    carry_plan = solve_path(
+        carry_points, geometry, preferred_elbow_branch=-1
     )
     if not math.isclose(
-        retract_plan[0].shoulder_deg, extended_pose[0], abs_tol=1e-6
+        carry_plan[0].shoulder_deg, cup_solution.shoulder_deg, abs_tol=1e-6
     ) or not math.isclose(
-        retract_plan[0].elbow_deg, extended_pose[1], abs_tol=1e-6
+        carry_plan[0].elbow_deg, cup_solution.elbow_deg, abs_tol=1e-6
     ):
-        raise ValueError("Pull-out path does not start at the extended pose")
+        raise ValueError("Carry path does not start at the cup pose")
 
-    waypoints = (
-        (0.0, 0.0),
-        (5.0, -5.0),
-        (5.0, -60.0),
-        (-34.0, -60.0),
-        (cup_solution.shoulder_deg, cup_solution.elbow_deg),
-        extended_pose,
+    approach_points = (
+        interpolate_hand_segment(
+            pullback_target, (0.0, 15.0), point_count=5
+        )
+        + interpolate_hand_segment((0.0, 15.0), (18.0, 15.0), point_count=96)[1:]
+        + interpolate_hand_segment((18.0, 15.0), cup, point_count=12)[1:]
     )
-    poses = []
-    for start, end in zip(waypoints, waypoints[1:]):
-        poses.extend(interpolate_joint_segment(start, end))
-    poses.append(waypoints[-1])
+    approach_plan = solve_path(
+        approach_points, geometry, preferred_elbow_branch=-1
+    )
+    if not math.isclose(
+        approach_plan[-1].shoulder_deg, cup_solution.shoulder_deg, abs_tol=1e-6
+    ) or not math.isclose(
+        approach_plan[-1].elbow_deg, cup_solution.elbow_deg, abs_tol=1e-6
+    ):
+        raise ValueError("Approach path does not end at the cup pose")
+
+    retract_points = interpolate_hand_segment(
+        release_hand, left_waypoint, point_count=10
+    ) + interpolate_hand_segment(
+        left_waypoint, clearance_waypoint, point_count=10
+    )[1:] + interpolate_hand_segment(
+        clearance_waypoint, pullback_target, point_count=60
+    )[1:]
+    retract_plan = solve_path(
+        retract_points, retract_geometry, preferred_elbow_branch=-1
+    )
+    release_pose = (
+        carry_plan[-1].shoulder_deg,
+        carry_plan[-1].elbow_deg,
+    )
+    if not math.isclose(
+        retract_plan[0].shoulder_deg, release_pose[0], abs_tol=1e-6
+    ) or not math.isclose(
+        retract_plan[0].elbow_deg, release_pose[1], abs_tol=1e-6
+    ):
+        raise ValueError("Retract path does not start at the release pose")
+    if not math.isclose(
+        approach_plan[0].shoulder_deg, retract_plan[-1].shoulder_deg, abs_tol=1e-6
+    ) or not math.isclose(
+        approach_plan[0].elbow_deg, retract_plan[-1].elbow_deg, abs_tol=1e-6
+    ):
+        raise ValueError("Approach and retract paths must share their endpoint")
+
+    poses = [
+        (solution.shoulder_deg, solution.elbow_deg)
+        for solution in approach_plan
+    ]
+    poses.extend(
+        (solution.shoulder_deg, solution.elbow_deg)
+        for solution in carry_plan[1:]
+    )
 
     for shoulder, elbow in poses:
         _, hand = forward_kinematics(shoulder, elbow, geometry)
@@ -86,13 +115,16 @@ def make_right_pocket_pickup_plan(geometry):
             )
 
     cup_pose = (cup_solution.shoulder_deg, cup_solution.elbow_deg)
-    extended_index = next(
-        index
-        for index, pose in enumerate(poses)
-        if math.isclose(pose[0], extended_pose[0], abs_tol=1e-6)
-        and math.isclose(pose[1], extended_pose[1], abs_tol=1e-6)
+    release_index = len(poses) - 1
+    return (
+        poses,
+        cup,
+        release_pose,
+        retract_points,
+        cup_pose,
+        release_index,
+        retract_geometry,
     )
-    return poses, cup, extended_pose, retract_points, cup_pose, extended_index
 
 
 def make_base_inward_path(geometry, point_count=31):

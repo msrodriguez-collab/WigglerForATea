@@ -6,19 +6,14 @@ counterclockwise is positive and clockwise is negative. At (0, 0), both links
 are straight and point along +Y.
 
 Link lengths default to rough 12-inch estimates. The hand must remain right
-of X=-2 inches, and the elbow is kept left of the hand. A small circular
-obstacle is approximated at (10, 20) inches, with a configurable radius. A
-separate configurable upper-left keepout approximates wire stiffness; neither
-shape is a measured physical boundary.
+of X=-2 inches, while the elbow may cross that edge and is kept left of the
+hand. A small circular obstacle is approximated at (10, 20) inches, with a
+configurable radius. A separate configurable upper-left keepout approximates
+wire stiffness; neither shape is a measured physical boundary.
 
-Physical testing showed that the previous shoulder and elbow command signs
-made the arm move opposite to the planned path. Positive geometric shoulder
-angles now use increasing servo commands, while positive geometric elbow
-angles use decreasing servo commands. These mappings reflect this arm's
-observed motion, not a universal servo convention. The old 1000-2000 us
-calibration produced about 45 degrees of physical travel for a 90-degree
-command. The current 833.3-2166.7 us calibration maps a 90-degree servo command
-to about 60 degrees of physical travel, assuming a linear servo response.
+The default servo calibration uses the observed shoulder and elbow zero
+offsets and approximate angle ratios. It converts angles without imposing
+limits; the arm's normal kinematics separately enforce mechanical joint limits.
 """
 
 from dataclasses import dataclass
@@ -32,13 +27,35 @@ JointLimits = Tuple[Tuple[float, float], Tuple[float, float]]
 
 
 @dataclass(frozen=True)
+class ServoAngleCalibration:
+    """Map geometric degrees to servo-command degrees without angle bounds."""
+
+    command_at_zero_deg: float
+    command_degrees_per_joint_degree: float
+
+    def to_servo_command(self, joint_angle_deg: float) -> float:
+        _require_finite(joint_angle_deg, "joint angle")
+        return (
+            self.command_at_zero_deg
+            + self.command_degrees_per_joint_degree * joint_angle_deg
+        )
+
+
+@dataclass(frozen=True)
+class ArmCalibrationProfile:
+    shoulder: ServoAngleCalibration
+    elbow: ServoAngleCalibration
+    gripper: ServoAngleCalibration
+
+
+@dataclass(frozen=True)
 class ArmGeometry:
     upper_link_inches: float = 12.0
     forearm_inches: float = 12.0
     minimum_hand_x_inches: float = -2.0
     obstacle_center: Optional[Point] = (10.0, 20.0)
     obstacle_radius_inches: float = 1.5
-    upper_left_wire_center: Optional[Point] = (-4.0, 20.0)
+    upper_left_wire_center: Optional[Point] = (-7.0, 20.0)
     upper_left_wire_radius_inches: float = 2.0
 
     def __post_init__(self):
@@ -68,10 +85,23 @@ class ArmGeometry:
 
 
 DEFAULT_GEOMETRY = ArmGeometry()
-# A 500 us offset previously produced about 45 degrees; 667 us estimates 60.
-DEFAULT_JOINT_LIMITS: JointLimits = ((-60.0, 60.0), (-60.0, 60.0))
-SERVO_COMMANDS_PER_JOINT_DEGREE = 1.5
 DEFAULT_SERVO_ANGLE_LIMIT_DEG = 90.0
+DEFAULT_JOINT_LIMITS: JointLimits = ((-110.0, 110.0), (-110.0, 110.0))
+DEFAULT_GRIPPER_ANGLE_LIMITS = (-90.0, 0.0)
+DEFAULT_CALIBRATION_PROFILE = ArmCalibrationProfile(
+    shoulder=ServoAngleCalibration(
+        command_at_zero_deg=-20.0,
+        command_degrees_per_joint_degree=60.0 / 45.0,
+    ),
+    elbow=ServoAngleCalibration(
+        command_at_zero_deg=5.0,
+        command_degrees_per_joint_degree=-75.0 / 45.0,
+    ),
+    gripper=ServoAngleCalibration(
+        command_at_zero_deg=0.0,
+        command_degrees_per_joint_degree=1.0,
+    ),
+)
 DEFAULT_MIN_PULSE_US = 833.3333333333334
 DEFAULT_MAX_PULSE_US = 2166.6666666666665
 
@@ -313,6 +343,7 @@ class CupArm:
         gripper_channel: int = 15,
         geometry: ArmGeometry = DEFAULT_GEOMETRY,
         joint_limits: JointLimits = DEFAULT_JOINT_LIMITS,
+        calibration: ArmCalibrationProfile = DEFAULT_CALIBRATION_PROFILE,
         servo_angle_limit_deg: float = DEFAULT_SERVO_ANGLE_LIMIT_DEG,
         min_pulse_us: float = DEFAULT_MIN_PULSE_US,
         max_pulse_us: float = DEFAULT_MAX_PULSE_US,
@@ -332,22 +363,13 @@ class CupArm:
         if min_pulse_us <= 0 or min_pulse_us >= max_pulse_us:
             raise ValueError("Pulse widths must be positive and increasing")
         _validate_joint_limits(joint_limits)
-        for limits in joint_limits:
-            if (
-                limits[0] * SERVO_COMMANDS_PER_JOINT_DEGREE
-                < -servo_angle_limit_deg
-                or limits[1] * SERVO_COMMANDS_PER_JOINT_DEGREE
-                > servo_angle_limit_deg
-            ):
-                raise ValueError(
-                    "Joint limits must fit within servo_angle_limit_deg"
-                )
 
         from components.pca9685 import PCA9685Servo
 
         self.pca = pca
         self.geometry = geometry
         self.joint_limits = joint_limits
+        self.calibration = calibration
         self.shoulder_channel = shoulder_channel
         self.elbow_channel = elbow_channel
         self.gripper_channel = gripper_channel
@@ -356,6 +378,7 @@ class CupArm:
             "max_angle": servo_angle_limit_deg,
             "min_pulse_us": min_pulse_us,
             "max_pulse_us": max_pulse_us,
+            "clamp_angle": False,
         }
         self.shoulder = PCA9685Servo(pca, shoulder_channel, **servo_options)
         self.elbow = PCA9685Servo(pca, elbow_channel, **servo_options)
@@ -365,16 +388,19 @@ class CupArm:
     def solve(self, target: Point) -> IKResult:
         return inverse_kinematics(target, self.geometry, self.joint_limits)
 
-    def set_joint_angles(self, shoulder_deg: float, elbow_deg: float) -> None:
+    def set_joint_angles(
+        self,
+        shoulder_deg: float,
+        elbow_deg: float,
+        *,
+        geometry: Optional[ArmGeometry] = None,
+    ) -> None:
+        motion_geometry = self.geometry if geometry is None else geometry
         _validate_requested_angles(
-            shoulder_deg, elbow_deg, self.geometry, self.joint_limits
+            shoulder_deg, elbow_deg, motion_geometry, self.joint_limits
         )
-        self.shoulder.set_pos(
-            shoulder_deg * SERVO_COMMANDS_PER_JOINT_DEGREE
-        )
-        self.elbow.set_pos(
-            -elbow_deg * SERVO_COMMANDS_PER_JOINT_DEGREE
-        )
+        self._command_calibrated_angle("shoulder", shoulder_deg)
+        self._command_calibrated_angle("elbow", elbow_deg)
         self.current_joint_angles = (shoulder_deg, elbow_deg)
 
     def move_to(
@@ -416,29 +442,49 @@ class CupArm:
     def move_along_path(
         self,
         points: Sequence[Point],
-        delay_s: float = 0.05,
+        delay_s: float = 1.0 / 30.0,
         preferred_elbow_branch: int = -1,
+        *,
+        geometry: Optional[ArmGeometry] = None,
     ) -> Tuple[IKSolution, ...]:
         if not math.isfinite(delay_s) or delay_s < 0:
             raise ValueError("delay_s must be finite and nonnegative")
+        path_geometry = self.geometry if geometry is None else geometry
         plan = solve_path(
             points,
-            self.geometry,
+            path_geometry,
             self.joint_limits,
             preferred_elbow_branch,
         )
         for solution in plan:
-            self.set_joint_angles(solution.shoulder_deg, solution.elbow_deg)
+            self.set_joint_angles(
+                solution.shoulder_deg,
+                solution.elbow_deg,
+                geometry=path_geometry,
+            )
             if delay_s:
                 time.sleep(delay_s)
         return plan
 
-    def set_gripper_servo_position(self, servo_angle: float) -> None:
-        """Set a servo-command angle; 90 command degrees estimates 60 physical."""
-        _require_finite(servo_angle, "gripper servo angle")
-        if abs(servo_angle) > self.gripper.max_angle:
-            raise ValueError("Gripper servo angle exceeds configured servo range")
-        self.gripper.set_pos(servo_angle)
+    def set_gripper_angle(self, angle_deg: float) -> None:
+        """Set the gripper angle; -90 degrees is open and zero is closed."""
+        _require_finite(angle_deg, "gripper angle")
+        minimum, maximum = DEFAULT_GRIPPER_ANGLE_LIMITS
+        if not minimum <= angle_deg <= maximum:
+            raise ValueError("Gripper angle exceeds configured limits")
+        self._command_calibrated_angle("gripper", angle_deg)
+
+    def set_calibrated_angle_for_test(self, joint: str, angle_deg: float) -> None:
+        """Command one joint through the default calibration, bypassing arm limits."""
+        self._command_calibrated_angle(joint, angle_deg)
+
+    def _command_calibrated_angle(self, joint: str, angle_deg: float) -> None:
+        _require_finite(angle_deg, f"{joint} angle")
+        calibration = getattr(self.calibration, joint, None)
+        servo = getattr(self, joint, None)
+        if not isinstance(calibration, ServoAngleCalibration) or servo is None:
+            raise ValueError("joint must be shoulder, elbow, or gripper")
+        servo.set_pos(calibration.to_servo_command(angle_deg))
 
     def cleanup(self) -> None:
         self.shoulder.stop()

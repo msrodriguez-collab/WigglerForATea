@@ -47,45 +47,77 @@ class ArmPathPlanTests(unittest.TestCase):
         (
             poses,
             cup,
-            extended_pose,
+            release_pose,
             retract_points,
             cup_pose,
             release_index,
+            retract_geometry,
         ) = make_right_pocket_pickup_plan(geometry)
 
-        self.assertEqual(cup, (18.0, 14.0))
-        self.assertEqual(extended_pose, (-45.0, -10.0))
-        self.assertEqual(poses[0], (0.0, 0.0))
+        self.assertEqual(cup, (17.25, 12.0))
+        self.assertEqual(geometry.upper_left_wire_center, (-7.0, 20.0))
         self.assertIn(cup_pose, poses)
+        start_hand = forward_kinematics(*poses[0], geometry)[1]
+        self.assertAlmostEqual(start_hand[0], retract_points[-1][0])
+        self.assertAlmostEqual(start_hand[1], retract_points[-1][1])
         cup_index = poses.index(cup_pose)
         self.assertLess(cup_index, release_index)
-        self.assertEqual(poses[release_index], extended_pose)
-        extended_hand = forward_kinematics(*extended_pose, geometry)[1]
-        self.assertEqual(retract_points[0], extended_hand)
-        self.assertAlmostEqual(retract_points[-1][0], retract_points[0][0] - 2.0)
-        self.assertAlmostEqual(retract_points[-1][1], retract_points[0][1] - 1.5)
+        self.assertEqual(poses[release_index], release_pose)
+        release_hand = forward_kinematics(*release_pose, geometry)[1]
+        self.assertAlmostEqual(release_hand[0], 0.0)
+        self.assertAlmostEqual(release_hand[1], 21.0)
+        hand_positions = [
+            forward_kinematics(*pose, geometry)[1] for pose in poses
+        ]
+        elbow_positions = [
+            forward_kinematics(*pose, geometry)[0] for pose in poses
+        ]
+        self.assertTrue(
+            all(
+                hand[0] >= geometry.minimum_hand_x_inches
+                for hand in hand_positions
+            )
+        )
+        self.assertTrue(
+            any(
+                elbow[0] < geometry.minimum_hand_x_inches
+                for elbow in elbow_positions
+            )
+        )
+        self.assertEqual(retract_points[0], release_hand)
+        self.assertEqual(retract_points[10], (-3.0, 21.0))
+        self.assertEqual(retract_points[20], (-4.0, 16.0))
+        self.assertEqual(retract_points[-1], (0.0, 14.0))
         self.assertTrue(
             all(
                 retract_points[index + 1][0] < retract_points[index][0]
                 for index in range(20)
             )
         )
+        self.assertEqual(
+            min(point[0] for point in retract_points),
+            retract_geometry.minimum_hand_x_inches,
+        )
+        self.assertLess(
+            retract_geometry.minimum_hand_x_inches,
+            geometry.minimum_hand_x_inches,
+        )
         self.assertTrue(
             all(
-                math.isclose(retract_points[index + 1][0], retract_points[20][0])
-                and retract_points[index + 1][1] < retract_points[index][1]
-                for index in range(20, len(retract_points) - 1)
+                retract_points[index + 1][1] < retract_points[index][1]
+                for index in range(10, len(retract_points) - 1)
             )
         )
         retract_plan = solve_path(
-            retract_points, geometry, preferred_elbow_branch=-1
+            retract_points, retract_geometry, preferred_elbow_branch=-1
         )
         self.assertTrue(all(solution.usable for solution in retract_plan))
+        self.assertAlmostEqual(poses[0][0], retract_plan[-1].shoulder_deg)
+        self.assertAlmostEqual(poses[0][1], retract_plan[-1].elbow_deg)
 
-        _, cup_hand = forward_kinematics(*cup_pose, geometry)
         contracted_hand = retract_points[-1]
-        self.assertGreater(math.hypot(*extended_hand), math.hypot(*cup_hand))
-        self.assertLess(math.hypot(*contracted_hand), math.hypot(*extended_hand))
+        self.assertLess(math.hypot(*release_hand), 24.0)
+        self.assertLess(math.hypot(*contracted_hand), math.hypot(*release_hand))
 
 
 if __name__ == "__main__":

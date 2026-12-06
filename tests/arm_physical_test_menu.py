@@ -15,12 +15,12 @@ for search_path in (PROJECT_ROOT, TESTS_DIR):
 
 from arm_path_plans import make_base_inward_path, make_right_pocket_pickup_plan
 from arm_physical_test import run_direction_test
-from components.cup_arm import solve_path
+from components.cup_arm import forward_kinematics, solve_path
 
 
-FRAME_DELAY_SECONDS = 0.07
-GRIPPER_CLOSED_COMMAND_DEG = 80.0
-GRIPPER_OPEN_COMMAND_DEG = -50.0
+FRAME_DELAY_SECONDS = 0.04 / 1.5
+GRIPPER_CLOSED_ANGLE_DEG = 0.0
+GRIPPER_OPEN_ANGLE_DEG = -90.0
 
 
 def _confirm(message):
@@ -33,7 +33,7 @@ def _select_test():
     print("\nCup arm physical tests")
     print("1. Check shoulder, elbow, and gripper directions (10 degrees)")
     print("2. Move the cup straight toward the base, then back out")
-    print("3. Right-pocket pickup, extend, release, then contract")
+    print("3. Right-pocket pickup, near-straight release, then retract")
     print("4. Exit")
     while True:
         selection = input("Select a test number: ").strip()
@@ -75,10 +75,11 @@ def _run_right_pocket_pickup(arm):
     (
         poses,
         cup,
-        extended_pose,
+        release_pose,
         retract_points,
         cup_pose,
         release_index,
+        retract_geometry,
     ) = make_right_pocket_pickup_plan(arm.geometry)
     cup_index = next(
         index
@@ -87,45 +88,49 @@ def _run_right_pocket_pickup(arm):
         and math.isclose(pose[1], cup_pose[1], abs_tol=1e-6)
     )
 
-    print(f"Target {cup}; straightened pull-out pose {extended_pose}.")
+    release_hand = forward_kinematics(*release_pose, arm.geometry)[1]
+    print(f"Target {cup}; near-straight release point {release_hand}.")
     print(
-        "Gripper commands: open -50 degrees, closed 80 degrees "
-        "(estimated physical travel: about -33 to 53 degrees)."
+        "Gripper angles: open -90 degrees, closed 0 degrees."
     )
     print(
-        "The route approaches the cup, straightens to pull it out, releases "
-        "it, then moves left and backward toward the base. Obstacle and wire "
-        "clearances are estimates."
+        f"After release, the hand shifts left and toward the base to clear "
+        f"the grabber, then retracts to "
+        f"{retract_points[-1]}. Guard and wire clearances are estimates."
     )
     _confirm(
         "Use a lightweight test cup; place it at the target, verify the arm "
-        "starts straight-forward, and ensure the route is physically clear"
+        f"starts at its retracted endpoint {retract_points[-1]}, and ensure "
+        "the guard and route are clear"
     )
 
-    arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
+    arm.set_gripper_angle(GRIPPER_OPEN_ANGLE_DEG)
+    time.sleep(0.5)
     for index, (shoulder, elbow) in enumerate(poses):
         arm.set_joint_angles(shoulder, elbow)
         time.sleep(FRAME_DELAY_SECONDS)
         if index == cup_index:
-            _confirm(
-                "The gripper is at the cup. Confirm alignment and keep hands "
-                "clear; Enter will close it to command 80 degrees"
-            )
-            arm.set_gripper_servo_position(GRIPPER_CLOSED_COMMAND_DEG)
+            print("At cup; closing the gripper.")
+            arm.set_gripper_angle(GRIPPER_CLOSED_ANGLE_DEG)
             time.sleep(0.5)
         if index == release_index:
-            _confirm(
-                "The arm has straightened to pull the cup out. Ensure it is "
-                "over a safe set-down spot; Enter will release it"
-            )
-            arm.set_gripper_servo_position(GRIPPER_OPEN_COMMAND_DEG)
+            print("At release point; opening the gripper.")
+            arm.set_gripper_angle(GRIPPER_OPEN_ANGLE_DEG)
             time.sleep(0.5)
-            _confirm(
-                "The cup is released; press Enter to move left, then backward "
-                "toward the base"
-            )
-    arm.move_along_path(retract_points, delay_s=FRAME_DELAY_SECONDS)
-    print("Cup released; arm moved left and back toward the base.")
+    midpoint = len(retract_points) // 2
+    arm.move_along_path(
+        retract_points[: midpoint + 1],
+        delay_s=FRAME_DELAY_SECONDS,
+        geometry=retract_geometry,
+    )
+    print("Halfway through retract; closing the gripper.")
+    arm.set_gripper_angle(GRIPPER_CLOSED_ANGLE_DEG)
+    arm.move_along_path(
+        retract_points[midpoint:],
+        delay_s=FRAME_DELAY_SECONDS,
+        geometry=retract_geometry,
+    )
+    print(f"Cup released; arm retracted to {retract_points[-1]}.")
 
 
 def main():
@@ -162,9 +167,8 @@ def main():
             _confirm(
                 "Unload and support the arm; keep clear of all pinch points"
             )
-            arm.shoulder.set_pos(0)
-            arm.elbow.set_pos(0)
-            arm.set_gripper_servo_position(0)
+            arm.set_joint_angles(0, 0)
+            arm.set_gripper_angle(GRIPPER_CLOSED_ANGLE_DEG)
             run_direction_test(arm)
         elif selection == 2:
             _run_base_inward_test(arm)

@@ -18,7 +18,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from components.cup_arm import (
     ArmGeometry,
-    SERVO_COMMANDS_PER_JOINT_DEGREE,
     forward_kinematics,
 )
 
@@ -159,9 +158,7 @@ def main():
         upper_line.set_data([0.0, elbow[0]], [0.0, elbow[1]])
         forearm_line.set_data([elbow[0], hand[0]], [elbow[1], hand[1]])
         hand_point.set_data([hand[0]], [hand[1]])
-        gripper_physical_angle = (
-            gripper_angle / SERVO_COMMANDS_PER_JOINT_DEGREE
-        )
+        gripper_physical_angle = gripper_angle
         horn_radians = math.radians(gripper_physical_angle)
         horn_x = hand[0] + 1.5 * math.sin(horn_radians)
         horn_y = hand[1] + 1.5 * math.cos(horn_radians)
@@ -169,12 +166,8 @@ def main():
         step_label.set_text(label)
         step_label.set_color("tab:green")
         angle_label.set_text(
-            f"geometric S {shoulder:.1f}° / E {elbow_angle:.1f}°   "
-            "PCA commands "
-            f"S {shoulder * SERVO_COMMANDS_PER_JOINT_DEGREE:.1f}° / "
-            f"E {-elbow_angle * SERVO_COMMANDS_PER_JOINT_DEGREE:.1f}° / "
-            f"G command {gripper_angle:.1f}° / "
-            f"physical {gripper_physical_angle:.1f}°"
+            f"Shoulder {shoulder:.1f}° / elbow {elbow_angle:.1f}° / "
+            f"gripper {gripper_physical_angle:.1f}°"
         )
         return (
             upper_line,
