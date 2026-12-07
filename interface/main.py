@@ -1,5 +1,11 @@
-from components.pca9685 import PCA9685
+from pathlib import Path
+import sys
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from components.pca9685 import PCA9685
 from components.a4988_stepper import A4988_Double_Stepper
 from components.hcsr04 import HCSR04
 from components.mcp9808 import mcp9808
@@ -100,6 +106,7 @@ colors = {
     "red": 0xFF0000,
     "yellow": 0xFFD900,
     "green": 0x00FF00,
+    "blue": 0x0000FF,
     "off": 0x000000,
 }
 
@@ -117,7 +124,7 @@ turntable = steppers.motor1()
 auger     = steppers.motor2()
 
 #motors and leds
-led_motor_board = PCA9685(frequency=1000)
+led_motor_board = PCA9685(address=0x41, frequency=1000)
 flavor_led     = led_motor_board.put_led(*FLAVOR_LED_CHANNELS)
 indicator_led  = led_motor_board.put_led(*INDICATOR_LED_CHANNELS)
 milk_pump      = led_motor_board.put_motor(MILK_PUMP)
@@ -132,8 +139,8 @@ pumps_by_flavor = {
 }
 
 #servos
-servoboard = PCA9685(address=0x41)
-stirring_servo = servoboard.add_servo(channel=0)
+servoboard = PCA9685(address=0x40, frequency=50)
+stirring_servo = servoboard.add_servo(channel=0, max_angle=200)
 armpivot       = servoboard.add_servo(channel=1)
 armelbow       = servoboard.add_servo(channel=2)
 armclaw        = servoboard.add_servo(channel=3)
@@ -144,7 +151,7 @@ tempsensor = mcp9808()
 scale = NAU7802()
 
 #lcd
-lcd = DwinLCD(port="/dev/serial0", timeout=1.0)
+lcd = DwinLCD(port="/dev/ttyAMA0", timeout=1.0)
 lcd.connect()
 
 # Initialize Cashier (automatically loads scale_config.json and zeros empty platform)
@@ -152,10 +159,10 @@ cashier = Cashier(scale=scale, pumps=pumps_by_flavor)
 try:
 
     #@TODO: these should be adjusted based on where we need the servos to start
-    stirring_servo.set_angle(0)
-    armpivot.set_angle(0)
-    armelbow.set_angle(0)
-    armclaw.set_angle(0)
+    stirring_servo.set_angle(200)
+    armpivot.set_angle(90)
+    armelbow.set_angle(90)
+    armclaw.set_angle(90)
     time.sleep(0.5)  # Give some time for the servos to reach their initial positions
 
 
@@ -180,6 +187,8 @@ try:
 
     #Turning turntable
     turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    lcd.show_preparing(step = "Dispensing Boba...", progress=25)
+
 
     #turning auger based on boba amount
     auger_turns = boba_amount_converter[boba_amount]
@@ -187,6 +196,7 @@ try:
 
     #turning tunrtable 90 degrees to the next position
     turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    lcd.show_preparing(step = "Pouring Tea...", progress=50)
 
     #dispensing drink via Cashier
     cashier.pour_tea(flavor)
@@ -196,24 +206,32 @@ try:
 
     #turning turntable 90 degrees to the next position
     turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    lcd.show_preparing(step = "Stirring...", progress=75)
 
     #lowering stirring arm 
-    stirring_servo.set_angle(90)  # Adjust this angle as needed to lower the arm
-    time.sleep(0.5)  # Give some time for the servo to reach the lowered position
+    stirring_servo.set_angle(30)  # Adjust this angle as needed to lower the arm
+    time.sleep(1)  # Give some time for the servo to reach the lowered position
     #stirring the drink
-    stirring_motor.set_speed(50)
+    stirring_motor.set_speed(100)
     time.sleep(5)  # Stir for 5 seconds
     stirring_motor.set_speed(0)  # Stop stirring
 
     # Raise stirring arm back to its original position
-    stirring_servo.set_angle(0)
+    stirring_servo.set_angle(200)
     time.sleep(0.5)  # Give the servo time to fully retract
 
+    lcd.show_preparing(step = "Moving to Pickup Area...", progress=99)
+    time.sleep(2)
     #after this, we need to implement code to move the arm as needed
     #during this process, we should take a temperature reading and give a warning if needed
     #I will leave the specifics up to Michael
     # Set indicator LED green when drink is ready for pickup
+    
+    lcd.show_ready()
+    temp = tempsensor.read_temperature()
+    print(f"Tea Temp: {temp} C")
     indicator_led.set_color(colors["green"])
+    cashier.speak("Your order is ready!")
 finally:
     # Ensure all DC motors/pumps are stopped on exit or error
     taro_pump.set_speed(0)
@@ -222,10 +240,10 @@ finally:
     stirring_motor.set_speed(0)
 
     # Reset all servos to their initial positions
-    stirring_servo.set_angle(0)
-    armpivot.set_angle(0)
-    armelbow.set_angle(0)
-    armclaw.set_angle(0)
+    stirring_servo.set_angle(200)
+    armpivot.set_angle(90)
+    armelbow.set_angle(90)
+    armclaw.set_angle(90)
     time.sleep(0.5)
     #cleanup 
     scale.cleanup()

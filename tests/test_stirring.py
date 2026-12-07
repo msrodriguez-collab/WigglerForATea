@@ -11,13 +11,15 @@ import time
 motorboard = PCA9685(address=0x41, frequency=1000)
 stirrer = motorboard.put_motor(9)
 servoboard = PCA9685(address=0x40, frequency=50)
-stirringservo = servoboard.add_servo(0)
+stirringservo = servoboard.add_servo(0, max_angle=200)
 
 try:
-    stirringservo.set_angle(90)
+    stirringservo.set_angle(200)
+    time.sleep(1)
+    stirrer.set_speed(100)
     time.sleep(1)
 finally:
     stirrer.set_speed(0)
-    stirringservo.set_angle(0)
+    stirringservo.set_angle(30)
     motorboard.cleanup()
-    servoboard.cleanup()
+    

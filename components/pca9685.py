@@ -31,10 +31,10 @@ class PCA9685:
             raise ValueError("PCA9685 channel must be between 0 and 15")
         return self.device.channels[channel].duty_cycle
 
-    def add_servo(self, channel):
+    def add_servo(self, channel, **kwargs):
         if self.frequency != 50:
             raise ValueError("Servos require a PCA9685 frequency of 50 Hz")
-        return PCA9685Servo(self, channel)
+        return PCA9685Servo(self, channel, **kwargs)
     
     def cleanup(self):
         for channel in self.device.channels:
