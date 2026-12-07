@@ -186,7 +186,7 @@ try:
     indicator_led.set_color(colors["red"])
 
     #Turning turntable
-    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
     lcd.show_preparing(step = "Dispensing Boba...", progress=25)
 
 
@@ -195,7 +195,7 @@ try:
     auger.turn(auger_turns, STEPPER_SPEED_DEGREES_PER_SECOND)
 
     #turning tunrtable 90 degrees to the next position
-    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
     lcd.show_preparing(step = "Pouring Tea...", progress=50)
 
     #dispensing drink via Cashier
@@ -205,7 +205,7 @@ try:
     indicator_led.set_color(colors["yellow"])
 
     #turning turntable 90 degrees to the next position
-    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
     lcd.show_preparing(step = "Stirring...", progress=75)
 
     #lowering stirring arm 
