@@ -8,7 +8,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from interface.cashier import Cashier
 from components.dwin_lcd import DwinLCD
 from time import sleep
-lcd = DwinLCD(port="/dev/serial0", timeout=1.0)
+lcd = DwinLCD(port="/dev/ttyAMA0", timeout=1.0)
 lcd.connect()
 cashier = Cashier()
 

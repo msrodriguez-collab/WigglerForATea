@@ -28,11 +28,12 @@ FLAVOR_LED_CHANNELS = (0, 1, 2)
 INDICATOR_LED_CHANNELS = (3, 4, 5)
 ledboard = PCA9685(address=0x41)
 ultrasonic_sensor = HCSR04()
-
+count = 0
 try:
     while True:
         ultrasonic_sensor.wait_for_presence()
-        print("presence detected!")
+        count += 1
+        print(f"presence detected! Count = {count}")
         flavor_led = ledboard.put_led(*FLAVOR_LED_CHANNELS)
         indicator_led = ledboard.put_led(*INDICATOR_LED_CHANNELS)
         indicator_led.set_color(colors["red"])

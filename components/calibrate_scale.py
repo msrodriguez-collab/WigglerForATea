@@ -1,5 +1,5 @@
 import json
-from components.nau7802 import NAU7802
+from nau7802 import NAU7802
 
 CALIBRATION_FILE = "scale_config.json"
 

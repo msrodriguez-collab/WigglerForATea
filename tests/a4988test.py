@@ -21,11 +21,10 @@ auger     = steppers.motor2()
 try:
     turntable.turn(90, 112.5)
     sleep(1)
-    auger.turn(360, 112.5)
+    auger.turn(90, 112.5)
 finally:
     # Ensure motors are stopped on exit or error
-    turntable.turn(0, 0)
-    auger.turn(0, 0)
+   
     steppers.cleanup()
     print("Test completed, motors stopped.")
 

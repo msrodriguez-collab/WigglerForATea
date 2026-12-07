@@ -76,6 +76,8 @@ class A4988_Double_Stepper:
 
         GPIO.output(self.DIR, 0)
         GPIO.output(self.EN, 0)
+        GPIO.output(STEP1, 0)
+        GPIO.output(STEP2, 0)
 
     def motor1(self):
         return self._motor1
