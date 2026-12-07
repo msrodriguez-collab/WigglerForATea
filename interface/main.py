@@ -27,13 +27,12 @@ import time
 #   Pi BCM 13 -> DIR
 #   Pi BCM 26 -> ENABLE
 #   Pi 5V -> A4988 VDD and logic power
-#   Pi 3v3 -> both microstep pins for each A4988 chip
-#   Pi GND -> shared A4988 GND
+#   Pi 3v3 -> all 3 microstep pins (MS1, MS2, MS3) per A4988
 #   Pi GND -> shared A4988 GND
 #   Also needs an external power supply of at least 8V
 # HC-SR04 Ultrasonic Sensor
 #   Pi BCM 17 -> TRIG
-#   Pi BCM 27 -> ECHO
+#   Pi BCM 27 -> ECHO (via 5V-to-3.3V voltage divider)
 #   Pi GND -> GND
 #   Pi 5V -> VCC
 # -- I2C Devices --
@@ -42,9 +41,9 @@ import time
 #   Pi BCM 3 (SCL) -> SCL
 #   Pi GND -> I2C GND
 #   Pi 3v3 -> I2C VCC
-#   5V supply -> V+ (needed for LEDs)
-#   First PCA9685 board address is 0x40 by default
-#   Second PCA9685 board address is 0x41 by default (can be set by soldering the address pins on the board)
+#   5V supply -> V+ (needed for LEDs / Servos)
+#   Servos PCA9685 board address is 0x40 (50 Hz)
+#   LEDs/Motors PCA9685 board address is 0x41 (1000 Hz)
 # MCP9808 Temperature Sensor
 #   Pi BCM 2 (SDA) -> SDA
 #   Pi BCM 3 (SCL) -> SCL
@@ -58,7 +57,7 @@ import time
 #   Pi 3v3 -> I2C VCC
 #   Default I2C address is 0x2A
 # -- PCA9685 Pin Configuration --
-# Board 1 (LEDs and DC motors)
+# Board 1 (0x41 - LEDs and DC motors)
 #   Channel 0 -> Red LED 1
 #   Channel 1 -> Green LED 1
 #   Channel 2 -> Blue LED 1
@@ -69,35 +68,35 @@ import time
 #   Channel 7 -> Matcha Tea Pump
 #   Channel 8 -> Taro Tea Pump
 #   Channel 9 -> Stirring Motor
-# Board 2 (Servos)
+# Board 2 (0x40 - Servos)
 #   Channel 0 -> Stirring Servo
 #   Channel 1 -> Arm Pivot
 #   Channel 2 -> Arm Elbow
 #   Channel 3 -> Arm Claw
-#-- LCD Display (if used) --
+# -- LCD Display (if used) --
 #   Uses UART - make sure this is enabled!
-#   PI BCM 14 (TX) -> LCD TX
-#   PI BCM 15 (RX) -> LCD RX
+#   PI BCM 14 (TX) -> LCD RX
+#   PI BCM 15 (RX) -> LCD TX
 #   Pi GND -> LCD GND
 #   Pi 5V -> LCD VCC
 
 
-#GPIO Pins
+# GPIO Pins
 TURNTABLE = 5
 AUGER     = 6
 DIR       = 13
 ENABLE    = 26
 
-#PCA9685 Channels for LEDs and Motors
+# PCA9685 Channels for LEDs and Motors
 FLAVOR_LED_CHANNELS = (0, 1, 2)
 INDICATOR_LED_CHANNELS = (3, 4, 5)
 
-MILK_PUMP   = 6
-MATCHA_PUMP = 7
-TARO_PUMP   = 8
+MILK_PUMP      = 6
+MATCHA_PUMP    = 7
+TARO_PUMP      = 8
 STIRRING_MOTOR = 9
 
-#hexcodes for LEDs
+# Hexcodes for LEDs
 colors = {
     "taro": 0x8E0AF2,
     "matcha": 0x76A635,
@@ -117,13 +116,28 @@ boba_amount_converter = {
     "large" : 1080,
 }
 STEPPER_SPEED_DEGREES_PER_SECOND = 112.5
+TURNTABLE_STEP_DEG = -90  # <<< Reverses turntable direction without affecting auger
+HOT_TEMP_WARNING_C = 45.0
 
-#steppers
+# Steppers
 steppers = A4988_Double_Stepper(DIR, TURNTABLE, AUGER, ENABLE)
+steppers.off()  # Start with A4988 outputs disabled to block DC pump EMI
 turntable = steppers.motor1()
 auger     = steppers.motor2()
 
-#motors and leds
+
+def move_stepper(motor, degrees):
+    """Enable A4988 drivers only while moving to block DC pump EMI noise."""
+    if degrees == 0:
+        return
+    steppers.on()
+    try:
+        motor.turn(degrees, STEPPER_SPEED_DEGREES_PER_SECOND)
+    finally:
+        steppers.off()
+
+
+# Motors and LEDs
 led_motor_board = PCA9685(address=0x41, frequency=1000)
 flavor_led     = led_motor_board.put_led(*FLAVOR_LED_CHANNELS)
 indicator_led  = led_motor_board.put_led(*INDICATOR_LED_CHANNELS)
@@ -138,35 +152,34 @@ pumps_by_flavor = {
     "milk": milk_pump,
 }
 
-#servos
+# Servos
 servoboard = PCA9685(address=0x40, frequency=50)
 stirring_servo = servoboard.add_servo(channel=0, max_angle=200)
 armpivot       = servoboard.add_servo(channel=1)
 armelbow       = servoboard.add_servo(channel=2)
 armclaw        = servoboard.add_servo(channel=3)
 
-#sensors
+# Sensors
 ultrasonic_sensor = HCSR04()
-tempsensor = mcp9808()
+tempsensor = mcp9808()  # Uses 0.125C default resolution
 scale = NAU7802()
 
-#lcd
+# LCD
 lcd = DwinLCD(port="/dev/ttyAMA0", timeout=1.0)
 lcd.connect()
 
 # Initialize Cashier (automatically loads scale_config.json and zeros empty platform)
-cashier = Cashier(scale=scale, pumps=pumps_by_flavor)
-try:
+cashier = Cashier(scale=scale, pumps=pumps_by_flavor)           
 
-    #@TODO: these should be adjusted based on where we need the servos to start
+try:
+    # @TODO: adjust initial servo angles based on physical stops
     stirring_servo.set_angle(200)
     armpivot.set_angle(90)
     armelbow.set_angle(90)
     armclaw.set_angle(90)
-    time.sleep(0.5)  # Give some time for the servos to reach their initial positions
+    time.sleep(0.5)  # Give servos time to reach initial positions
 
-
-    # Wait until a customer is within 40 cm.
+    # Wait until a customer is within 40 cm
     ultrasonic_sensor.wait_for_presence(max_distance=0.4)
 
     lcd.show_welcome()
@@ -179,76 +192,101 @@ try:
     cashier.speak(f"You ordered {flavor} tea with {boba_amount} boba.")
     cashier.speak("Please wait while we prepare your order.")
 
-    # Prepare the boba order based on flavor and amount
-
-    #Setting indicator leds
+    # Setting indicator LEDs
     flavor_led.set_color(colors[flavor])
     indicator_led.set_color(colors["red"])
 
-    #Turning turntable
-    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
-    lcd.show_preparing(step = "Dispensing Boba...", progress=25)
+    # Station 1 -> Boba Auger
+    lcd.show_preparing(
+        step="BOBA",
+        detail="Dispensing boba...",
+        progress=25,
+    )
+    move_stepper(turntable, TURNTABLE_STEP_DEG)
 
-
-    #turning auger based on boba amount
+    # Turn auger based on boba amount
     auger_turns = boba_amount_converter[boba_amount]
-    auger.turn(auger_turns, STEPPER_SPEED_DEGREES_PER_SECOND)
+    move_stepper(auger, auger_turns)
 
-    #turning tunrtable 90 degrees to the next position
-    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
-    lcd.show_preparing(step = "Pouring Tea...", progress=50)
+    # Station 2 -> Pouring Tea & Scale
+    lcd.show_preparing(
+        step="POURING",
+        detail=f"Pouring {flavor} tea...",
+        progress=50,
+    )
+    move_stepper(turntable, TURNTABLE_STEP_DEG)
 
-    #dispensing drink via Cashier
+    # Dispense drink via Cashier (steppers remain disabled while pump runs)
     cashier.pour_tea(flavor)
 
-    #turning indicator LED yellow 
+    # Turn indicator LED yellow
     indicator_led.set_color(colors["yellow"])
 
-    #turning turntable 90 degrees to the next position
-    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
-    lcd.show_preparing(step = "Stirring...", progress=75)
+    # Station 3 -> Stirring
+    lcd.show_preparing(
+        step="STIRRING",
+        detail="Mixing your drink...",
+        progress=75,
+    )
+    move_stepper(turntable, TURNTABLE_STEP_DEG)
 
-    #lowering stirring arm 
-    stirring_servo.set_angle(30)  # Adjust this angle as needed to lower the arm
-    time.sleep(1)  # Give some time for the servo to reach the lowered position
-    #stirring the drink
+    # Lower stirring arm and stir
+    stirring_servo.set_angle(30)
+    time.sleep(1)
     stirring_motor.set_speed(100)
-    time.sleep(5)  # Stir for 5 seconds
-    stirring_motor.set_speed(0)  # Stop stirring
+    time.sleep(5)
+    stirring_motor.set_speed(0)
 
-    # Raise stirring arm back to its original position
+    # Raise stirring arm back to its retracted position
     stirring_servo.set_angle(200)
-    time.sleep(0.5)  # Give the servo time to fully retract
+    time.sleep(0.5)
 
-    lcd.show_preparing(step = "Moving to Pickup Area...", progress=99)
-    time.sleep(2)
-    #after this, we need to implement code to move the arm as needed
-    #during this process, we should take a temperature reading and give a warning if needed
-    #I will leave the specifics up to Michael
-    # Set indicator LED green when drink is ready for pickup
-    
+    # Station 4 -> Rotate final 90 degrees to Pickup Area
+    lcd.show_preparing(
+        step="PICKUP",
+        detail="Moving to pickup area...",
+        progress=95,
+    )
+    move_stepper(turntable, TURNTABLE_STEP_DEG)
+    time.sleep(0.5)
+
+    # @TODO: Arm handoff sequence (Michael)
+
+    # Read 0.125C high-resolution temperature and warn if hot
     lcd.show_ready()
-    temp = tempsensor.read_temperature()
-    print(f"Tea Temp: {temp} C")
+    temp = tempsensor.read_temp_high_res()
+    print(f"Tea Temp: {temp:.3f} C")
     indicator_led.set_color(colors["green"])
+    if temp >= HOT_TEMP_WARNING_C:
+        cashier.speak(f"Caution! Your tea is hot at {temp:.1f} degrees Celsius.")
     cashier.speak("Your order is ready!")
+
 finally:
-    # Ensure all DC motors/pumps are stopped on exit or error
+    # 1. Ensure all DC motors/pumps are stopped immediately
     taro_pump.set_speed(0)
     matcha_pump.set_speed(0)
     milk_pump.set_speed(0)
     stirring_motor.set_speed(0)
 
-    # Reset all servos to their initial positions
+    # 2. Reset all servos to their initial positions
     stirring_servo.set_angle(200)
     armpivot.set_angle(90)
     armelbow.set_angle(90)
     armclaw.set_angle(90)
     time.sleep(0.5)
-    #cleanup 
-    scale.cleanup()
-    ultrasonic_sensor.cleanup()
+
+    # 3. Turn off LEDs BEFORE deinitializing led_motor_board
     flavor_led.set_color(colors["off"])
     indicator_led.set_color(colors["off"])
+
+    # 4. Disable A4988 drivers BEFORE GPIO.cleanup() resets BCM 26
+    steppers.off()
+
+    # 5. Close background Whisper server, UART, I2C buses, and GPIO
+    cashier.transcriber.close()
+    lcd.close()
+    tempsensor.cleanup()
+    scale.cleanup()
     led_motor_board.cleanup()
     servoboard.cleanup()
+    ultrasonic_sensor.cleanup()
