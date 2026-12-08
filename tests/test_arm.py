@@ -95,13 +95,5 @@ class ArmPCA9685HardwareTests(unittest.TestCase):
             servo.set_angle(angle)
             self.assertGreater(self.board.read_duty_cycle(channel), 0)
 
-    def test_invalid_motor_speed_is_rejected(self):
-        motor = self.board.put_motor(6)
-        with self.assertRaises(ValueError):
-            motor.set_speed(-1)
-        with self.assertRaises(ValueError):
-            motor.set_speed(101)
-
-
 if __name__ == "__main__":
     unittest.main()

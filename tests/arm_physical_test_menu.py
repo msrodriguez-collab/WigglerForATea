@@ -33,7 +33,7 @@ def _select_test():
     print("\nCup arm physical tests")
     print("1. Check shoulder, elbow, and gripper directions (10 degrees)")
     print("2. Move the cup straight toward the base, then back out")
-    print("3. Right-pocket pickup, near-straight release, then retract")
+    print("3. Right-pocket pickup with left clearance, release, then retract")
     print("4. Exit")
     while True:
         selection = input("Select a test number: ").strip()
@@ -89,15 +89,17 @@ def _run_right_pocket_pickup(arm):
     )
 
     release_hand = forward_kinematics(*release_pose, arm.geometry)[1]
+    leftmost_retract_point = min(retract_points, key=lambda point: point[0])
     print(f"Target {cup}; near-straight release point {release_hand}.")
     print(
         "Gripper angles: open -90 degrees, closed 0 degrees."
     )
     print(
-        f"After release, the hand shifts left and toward the base to clear "
-        f"the grabber, then retracts to "
+        f"After release, the hand clears left to {leftmost_retract_point}, "
+        f"then retracts to "
         f"{retract_points[-1]}. Guard and wire clearances are estimates."
     )
+    print("After pickup, the hand first shifts 5 inches left before carrying.")
     _confirm(
         "Use a lightweight test cup; place it at the target, verify the arm "
         f"starts at its retracted endpoint {retract_points[-1]}, and ensure "
@@ -155,13 +157,14 @@ def main():
 
     board = None
     arm = None
+    print(args.address)
     try:
         board = PCA9685(address=args.address, frequency=50)
         arm = CupArm(
             board,
-            shoulder_channel=args.shoulder_channel,
-            elbow_channel=args.elbow_channel,
-            gripper_channel=args.gripper_channel,
+            shoulder_channel=1,
+            elbow_channel=2,
+            gripper_channel=3,
         )
         if selection == 1:
             _confirm(

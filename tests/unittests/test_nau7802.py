@@ -53,7 +53,7 @@ class NAU7802Tests(unittest.TestCase):
         smbus2.SMBus = Mock(return_value=self.bus)
         spec = importlib.util.spec_from_file_location(
             "nau7802_test_module",
-            Path(__file__).resolve().parent.parent / "components" / "nau7802.py",
+            Path(__file__).resolve().parents[2] / "components" / "nau7802.py",
         )
         self.module = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, {"smbus2": smbus2}):

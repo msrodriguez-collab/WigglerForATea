@@ -4,8 +4,8 @@ import sys
 import unittest
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-TESTS_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+TESTS_DIR = Path(__file__).resolve().parents[1]
 for search_path in (PROJECT_ROOT, TESTS_DIR):
     if str(search_path) not in sys.path:
         sys.path.insert(0, str(search_path))
@@ -62,6 +62,11 @@ class ArmPathPlanTests(unittest.TestCase):
         self.assertAlmostEqual(start_hand[1], retract_points[-1][1])
         cup_index = poses.index(cup_pose)
         self.assertLess(cup_index, release_index)
+        post_pickup_hand = forward_kinematics(
+            *poses[cup_index + 10], geometry
+        )[1]
+        self.assertAlmostEqual(post_pickup_hand[0], 12.25)
+        self.assertAlmostEqual(post_pickup_hand[1], cup[1])
         self.assertEqual(poses[release_index], release_pose)
         release_hand = forward_kinematics(*release_pose, geometry)[1]
         self.assertAlmostEqual(release_hand[0], 0.0)
@@ -86,14 +91,10 @@ class ArmPathPlanTests(unittest.TestCase):
         )
         self.assertEqual(retract_points[0], release_hand)
         self.assertEqual(retract_points[10], (-3.0, 21.0))
-        self.assertEqual(retract_points[20], (-4.0, 16.0))
+        self.assertEqual(retract_points[30], (-3.0, 17.0))
+        self.assertEqual(retract_points[45], (-6.0, 17.0))
+        self.assertEqual(retract_points[55], (-4.0, 16.0))
         self.assertEqual(retract_points[-1], (0.0, 14.0))
-        self.assertTrue(
-            all(
-                retract_points[index + 1][0] < retract_points[index][0]
-                for index in range(20)
-            )
-        )
         self.assertEqual(
             min(point[0] for point in retract_points),
             retract_geometry.minimum_hand_x_inches,
@@ -101,12 +102,6 @@ class ArmPathPlanTests(unittest.TestCase):
         self.assertLess(
             retract_geometry.minimum_hand_x_inches,
             geometry.minimum_hand_x_inches,
-        )
-        self.assertTrue(
-            all(
-                retract_points[index + 1][1] < retract_points[index][1]
-                for index in range(10, len(retract_points) - 1)
-            )
         )
         retract_plan = solve_path(
             retract_points, retract_geometry, preferred_elbow_branch=-1

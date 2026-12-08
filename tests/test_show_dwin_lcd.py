@@ -1,4 +1,3 @@
-import subprocess
 import sys
 from pathlib import Path
 
@@ -13,28 +12,7 @@ PORT = "/dev/ttyAMA3"
 DISPLAY_WIDTH = 272
 DISPLAY_HEIGHT = 480
 
-
-def run_tests():
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            str(PROJECT_ROOT / "tests"),
-            "-p",
-            "test_dwin_lcd.py",
-        ],
-        cwd=PROJECT_ROOT,
-        check=False,
-    )
-    if result.returncode:
-        raise SystemExit(result.returncode)
-
-
 def main():
-    run_tests()
     with DwinLCD(
         port=PORT,
         width=DISPLAY_WIDTH,

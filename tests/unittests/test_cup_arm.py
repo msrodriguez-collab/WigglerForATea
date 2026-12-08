@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -182,6 +182,12 @@ class CupArmKinematicsTests(unittest.TestCase):
         self.assertAlmostEqual(
             DEFAULT_CALIBRATION_PROFILE.elbow.to_servo_command(45), -70.0
         )
+        self.assertEqual(
+            DEFAULT_CALIBRATION_PROFILE.gripper.to_servo_command(-90), -90.0
+        )
+        self.assertEqual(
+            DEFAULT_CALIBRATION_PROFILE.gripper.to_servo_command(0), 20.0
+        )
 
         with patch.dict(sys.modules, {"components.pca9685": fake_pca_module}):
             arm = CupArm(board)
@@ -192,7 +198,7 @@ class CupArmKinematicsTests(unittest.TestCase):
         self.assertAlmostEqual(arm.elbow.angle, 5.0 + 20.0 * (75.0 / 45.0))
         self.assertEqual(arm.gripper.angle, -90.0)
         arm.set_gripper_angle(0.0)
-        self.assertEqual(arm.gripper.angle, 0.0)
+        self.assertEqual(arm.gripper.angle, 20.0)
         self.assertFalse(arm.shoulder.options["clamp_angle"])
         self.assertFalse(arm.elbow.options["clamp_angle"])
         self.assertFalse(arm.gripper.options["clamp_angle"])
@@ -210,7 +216,7 @@ class CupArmKinematicsTests(unittest.TestCase):
 
         self.assertAlmostEqual(arm.shoulder.angle, 140.0)
         self.assertAlmostEqual(arm.elbow.angle, -195.0)
-        self.assertAlmostEqual(arm.gripper.angle, 120.0)
+        self.assertAlmostEqual(arm.gripper.angle, 166.66666666666666)
 
     def test_normal_joint_interface_keeps_mechanical_limits(self):
         fake_pca_module = ModuleType("components.pca9685")

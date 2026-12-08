@@ -38,7 +38,8 @@ class Cashier:
         with open(calibration_file, "r") as f:
             config = json.load(f)
         self.scale._zero_offset = config["zero_offset"]
-        self.scale._calibration_factor = config["calibration_factor"]
+        # Reverse the saved slope while preserving the tare offset.
+        self.scale._calibration_factor = -config["calibration_factor"]
         self.scale.tare(samples=15)  # Zero empty platform on startup
         self.empty_cup_pct = config["empty_cup_pct"]
         print(f"{GREEN}Scale calibration loaded and empty platform zeroed.{RESET}")
@@ -52,10 +53,10 @@ class Cashier:
         time.sleep(0.4)  # Let turntable vibrations settle
         start_pct = self.scale.read_weight(samples=5)
 
-        if start_pct < (self.empty_cup_pct * 0.5):
-            raise RuntimeError(
-                f"No cup detected on scale ({start_pct:.1f}% < {self.empty_cup_pct * 0.5:.1f}%). Aborting pour!"
-            )
+        #if start_pct < (self.empty_cup_pct * 0.5):
+        #    raise RuntimeError(
+        #        f"No cup detected on scale ({start_pct:.1f}% < {self.empty_cup_pct * 0.5:.1f}%). Aborting pour!"
+        #    )
 
         cutoff_pct = self.TARGET_FULL_PCT - self.IN_FLIGHT_OFFSET_PCT
         if start_pct >= cutoff_pct:

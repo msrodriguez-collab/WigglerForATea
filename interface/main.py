@@ -1,4 +1,5 @@
 from pathlib import Path
+import signal
 import sys
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +14,13 @@ from components.nau7802 import NAU7802
 from interface.cashier import Cashier
 from components.dwin_lcd import DwinLCD
 import time
+
+
+def _handle_sigterm(_signum, _frame):
+    raise KeyboardInterrupt("Received SIGTERM")
+
+
+signal.signal(signal.SIGTERM, _handle_sigterm)
 
 # -- Pi Pin Configuration --
 # Microphone Chip
@@ -82,7 +90,7 @@ import time
 
 
 # GPIO Pins
-TURNTABLE = 5
+TURNTABLE = 0
 AUGER     = 6
 DIR       = 13
 ENABLE    = 26
@@ -116,7 +124,7 @@ boba_amount_converter = {
     "large" : 1080,
 }
 STEPPER_SPEED_DEGREES_PER_SECOND = 112.5
-TURNTABLE_STEP_DEG = -90  # <<< Reverses turntable direction without affecting auger
+TURNTABLE_STEP_DEG = 90  # <<< Reverses turntable direction without affecting auger
 HOT_TEMP_WARNING_C = 45.0
 
 # Steppers
@@ -254,14 +262,20 @@ try:
 
     # Read 0.125C high-resolution temperature and warn if hot
     lcd.show_ready()
-    temp = tempsensor.read_temp_high_res()
-    print(f"Tea Temp: {temp:.3f} C")
+    temp = tempsensor.read_temperature()
+    print(f"Tea Temperature: {temp:.3f} C")
     indicator_led.set_color(colors["green"])
     if temp >= HOT_TEMP_WARNING_C:
         cashier.speak(f"Caution! Your tea is hot at {temp:.1f} degrees Celsius.")
     cashier.speak("Your order is ready!")
 
+except KeyboardInterrupt:
+    print("\nShutdown requested; disabling steppers and cleaning up.")
+
 finally:
+    # Disable the A4988 drivers before any other cleanup can fail.
+    steppers.cleanup()
+
     # 1. Ensure all DC motors/pumps are stopped immediately
     taro_pump.set_speed(0)
     matcha_pump.set_speed(0)
@@ -279,10 +293,7 @@ finally:
     flavor_led.set_color(colors["off"])
     indicator_led.set_color(colors["off"])
 
-    # 4. Disable A4988 drivers BEFORE GPIO.cleanup() resets BCM 26
-    steppers.off()
-
-    # 5. Close background Whisper server, UART, I2C buses, and GPIO
+    # 4. Close background Whisper server, UART, I2C buses, and GPIO
     cashier.transcriber.close()
     lcd.close()
     tempsensor.cleanup()

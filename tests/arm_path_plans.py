@@ -22,14 +22,20 @@ def interpolate_hand_segment(start, end, point_count):
 
 def make_right_pocket_pickup_plan(geometry):
     cup = (17.25, 12.0)
+    post_pickup_left_waypoint = (cup[0] - 5.0, cup[1])
     release_hand = (0.0, 21.0)
     left_waypoint = (-3.0, 21.0)
+    wire_clearance_waypoint = (-3.0, 17.0)
+    far_left_waypoint = (-6.0, 17.0)
     clearance_waypoint = (-4.0, 16.0)
     pullback_target = (0.0, 14.0)
     retract_geometry = replace(
         geometry,
         minimum_hand_x_inches=min(
-            geometry.minimum_hand_x_inches, clearance_waypoint[0]
+            geometry.minimum_hand_x_inches,
+            wire_clearance_waypoint[0],
+            far_left_waypoint[0],
+            clearance_waypoint[0],
         ),
     )
     cup_solution = next(
@@ -37,7 +43,12 @@ def make_right_pocket_pickup_plan(geometry):
         for solution in inverse_kinematics(cup, geometry).usable_solutions
         if solution.elbow_branch == -1
     )
-    carry_points = interpolate_hand_segment(cup, release_hand, point_count=100)
+    carry_points = (
+        interpolate_hand_segment(cup, post_pickup_left_waypoint, point_count=10)
+        + interpolate_hand_segment(
+            post_pickup_left_waypoint, release_hand, point_count=100
+        )[1:]
+    )
     carry_plan = solve_path(
         carry_points, geometry, preferred_elbow_branch=-1
     )
@@ -68,7 +79,11 @@ def make_right_pocket_pickup_plan(geometry):
     retract_points = interpolate_hand_segment(
         release_hand, left_waypoint, point_count=10
     ) + interpolate_hand_segment(
-        left_waypoint, clearance_waypoint, point_count=10
+        left_waypoint, wire_clearance_waypoint, point_count=20
+    )[1:] + interpolate_hand_segment(
+        wire_clearance_waypoint, far_left_waypoint, point_count=15
+    )[1:] + interpolate_hand_segment(
+        far_left_waypoint, clearance_waypoint, point_count=10
     )[1:] + interpolate_hand_segment(
         clearance_waypoint, pullback_target, point_count=60
     )[1:]

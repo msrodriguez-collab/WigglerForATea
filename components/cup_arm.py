@@ -98,8 +98,8 @@ DEFAULT_CALIBRATION_PROFILE = ArmCalibrationProfile(
         command_degrees_per_joint_degree=-75.0 / 45.0,
     ),
     gripper=ServoAngleCalibration(
-        command_at_zero_deg=0.0,
-        command_degrees_per_joint_degree=1.0,
+        command_at_zero_deg=20.0,
+        command_degrees_per_joint_degree=11.0 / 9.0,
     ),
 )
 DEFAULT_MIN_PULSE_US = 833.3333333333334

@@ -115,20 +115,21 @@ class A4988_Double_Stepper:
 
 
 def test_double():
-    myserv = A4988_Double_Stepper(13, 5, 6, 26)
+    myserv = A4988_Double_Stepper(13, 0, 6, 26)
     try:
         motor1 = myserv.motor1()
         motor2 = myserv.motor2()
-        motor1.turn(360, 112.5)
-        motor2.turn(180, 112.5)
+        print("step 1")
+        motor1.turn(360, 100)
+        print("step 1")
+        motor2.turn(180, 100)
+
         motor1.turn(-90, 45)
         print(f"Motor 1 position: {motor1.get_position()} degrees")
         print(f"Motor 2 position: {motor2.get_position()} degrees")
     finally:
         myserv.cleanup()
 
-
-if __name__ == "__main__":
 
 if __name__ == "__main__":
     test_double()

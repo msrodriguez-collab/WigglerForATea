@@ -14,12 +14,12 @@ servoboard = PCA9685(address=0x40, frequency=50)
 stirringservo = servoboard.add_servo(0, max_angle=200)
 
 try:
-    stirringservo.set_angle(200)
+    stirringservo.set_angle(0)
     time.sleep(1)
-    stirrer.set_speed(100)
+    #stirrer.set_speed(100)
     time.sleep(1)
 finally:
-    stirrer.set_speed(0)
-    stirringservo.set_angle(30)
+    #stirrer.set_speed(100)
+    stirringservo.set_angle(180)
     motorboard.cleanup()
     
