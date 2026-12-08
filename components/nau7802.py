@@ -88,7 +88,7 @@ class NAU7802:
         if self._read_register(self._CTRL2) & 0x08:
             raise RuntimeError("NAU7802 internal calibration failed")
 
-    def read_raw(self, timeout=1.0):
+    def read_raw(self, timeout=10.0):
         """Return one signed 24-bit ADC reading; timeout is in seconds."""
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be a positive finite number")

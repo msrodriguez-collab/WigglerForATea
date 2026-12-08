@@ -8,10 +8,10 @@ Next, at the recommendation of the big GPT, I hardcoded the default ALSA output 
 I ran nano ~/.asoundrc, and pasted the following:
 pcm.!default {
     type plug
-    slave.pcm "hw:2,0"
+    slave.pcm "hw:3,0"
 }
 ctl.!default {
     type hw
-    card 2
+    card 3
 }
-This setup means that HDMI speakers probably won't work, but everything is reversible.
+This setup means that HDMI speakers probably won't work, but everything is reversible. The card number (3 here) may be different based on the pi! Run aplay -l to find the card number.

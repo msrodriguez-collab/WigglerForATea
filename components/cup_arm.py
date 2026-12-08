@@ -338,9 +338,9 @@ class CupArm:
     def __init__(
         self,
         pca,
-        shoulder_channel: int = 13,
-        elbow_channel: int = 14,
-        gripper_channel: int = 15,
+        shoulder_channel: int = 1,
+        elbow_channel: int = 2,
+        gripper_channel: int = 3,
         geometry: ArmGeometry = DEFAULT_GEOMETRY,
         joint_limits: JointLimits = DEFAULT_JOINT_LIMITS,
         calibration: ArmCalibrationProfile = DEFAULT_CALIBRATION_PROFILE,
