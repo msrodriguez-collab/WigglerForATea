@@ -7,7 +7,7 @@ PyAudio>=0.2.11  # SpeechRecognition microphone input in older scripts
 
 # Speech recognition and text-to-speech
 SpeechRecognition>=3.10.0
-#google-cloud-speech>=2.16.0 #we didn't use this 
+google-cloud-speech>=2.16.0  # Optional Google speech backend
 vosk>=0.3.45
 pyttsx3
 
@@ -17,6 +17,7 @@ gpiozero
 smbus2>=0.4.0
 rpi-hardware-pwm; sys_platform == "linux"
 Adafruit-Blinka
+adafruit-python-shell  # Blinka setup script
 adafruit-circuitpython-pca9685
 adafruit-circuitpython-motor
 pyserial>=3.5
@@ -24,7 +25,9 @@ pyserial>=3.5
 # Local Whisper also requires the whisper.cpp executable and model; see
 # SETUP_GUIDE.md. Audio and speech packages also need system libraries.
 
+# Arm geometry and animation demos
+matplotlib>=3.3.0
+
 # Optional packages not imported by the project
 # pocketsphinx>=0.1.1
 # librosa>=0.10.0
-# matplotlib>=3.3.0

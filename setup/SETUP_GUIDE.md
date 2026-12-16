@@ -124,13 +124,14 @@ sudo apt install python3-venv python3-pip python3-dev portaudio19-dev libportaud
 cd "/path/to/your/Final Project"
 python3 -m venv env
 source env/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -r setup/requirements.txt
 ```
 
 Replace the example path with the actual project directory. Activate the
 environment again in each new terminal with `source env/bin/activate`.
-`requirements.txt` includes the Python packages used by the project, including
-Google Cloud Speech and Vosk. The default local Whisper backend also requires
+`setup/requirements.txt` includes the Python packages used by the project,
+including the optional Google Cloud Speech and Vosk backends, arm demos, and
+Blinka setup script. The default local Whisper backend also requires
 the separately installed executable and model described below. Google Cloud
 Speech requires credentials; Vosk requires a model. Enable I2C for the I2C
 hardware drivers. Raspberry Pi GPIO and PWM access also requires compatible
