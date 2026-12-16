@@ -108,6 +108,7 @@ colors = {
     "taro": 0x8E0AF2,
     "matcha": 0x76A635,
     "milk": 0xFFFFFF,
+    "wiggler": 0xFFD900,
 
     "red": 0xFF0000,
     "yellow": 0xFFD900

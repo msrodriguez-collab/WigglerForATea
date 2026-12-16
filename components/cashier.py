@@ -32,7 +32,10 @@ class Cashier:
         while True:
             transcribed_text = self.listen(duration_seconds=5)
             matchawords = ["matcha", "match", "macha", "mattea", "matca", "matche", "matchea"]
-            if "taro" in transcribed_text.lower():
+            if "wiggler" in transcribed_text.lower():
+                self.speak("You ordered wiggler tea.")
+                return "wiggler"
+            elif "taro" in transcribed_text.lower():
                 self.speak("You ordered taro tea.")
                 return "taro"
             elif any(word in transcribed_text.lower() for word in matchawords):

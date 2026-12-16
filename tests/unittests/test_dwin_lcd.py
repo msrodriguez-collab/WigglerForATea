@@ -30,6 +30,31 @@ def serial_stub(reply=dwin_lcd.HANDSHAKE_RESPONSE):
 
 
 class DwinLcdTests(unittest.TestCase):
+    def test_wiggler_is_hidden_from_welcome_and_flavor_menu(self):
+        for width, height in ((480, 272), (272, 240), (272, 480)):
+            with self.subTest(width=width, height=height):
+                serial_module, connection = serial_stub()
+                with patch.dict(sys.modules, {"serial": serial_module}), patch(
+                    "components.dwin_lcd.time.sleep"
+                ):
+                    with dwin_lcd.DwinLCD(width=width, height=height) as display:
+                        display.show_welcome()
+                        display.show_flavor_menu()
+                frames = [call.args[0] for call in connection.write.call_args_list]
+                self.assertFalse(any(b"WIGGLER" in frame for frame in frames))
+                for flavor in (b"MILK", b"MATCHA", b"TARO"):
+                    self.assertTrue(any(flavor in frame for frame in frames))
+
+    def test_wiggler_order_summary_remains_supported(self):
+        display = dwin_lcd.DwinLCD()
+        serial_module, connection = serial_stub()
+        with patch.dict(sys.modules, {"serial": serial_module}), patch(
+            "components.dwin_lcd.time.sleep"
+        ):
+            with display:
+                display.show_order_summary("wiggler", "medium")
+        self.assertTrue(any(b"WIGGLER" in call.args[0] for call in connection.write.call_args_list))
+
     def test_perform_handshake_sends_expected_frame_at_115200_8n1(self):
         serial_module, connection = serial_stub()
 

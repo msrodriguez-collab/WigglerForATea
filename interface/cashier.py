@@ -1,5 +1,6 @@
 import json
 import time
+from contextlib import ExitStack
 import pyttsx3
 
 from interface.recording_sound import I2SMicrophoneRecorder, SpeechToTextConverter
@@ -46,11 +47,13 @@ class Cashier:
         print(f"{GREEN}Scale calibration loaded and empty platform zeroed.{RESET}")
 
     def pour_tea(self, flavor):
-        """Runs the selected flavor pump until the load cell reaches 100% full cup weight."""
-        if self.scale is None or flavor not in self.pumps:
+        """Run the selected pumps until the load cell reaches the cutoff weight."""
+        flavors = ("milk", "matcha", "taro") if flavor == "wiggler" else (flavor,)
+        if self.scale is None or any(name not in self.pumps for name in flavors):
             raise RuntimeError(f"Scale or pump for '{flavor}' not configured in Cashier.")
 
-        pump = self.pumps[flavor]
+        pumps = [self.pumps[name] for name in flavors]
+        speed = 33 if flavor == "wiggler" else 100
         time.sleep(0.4)  # Let turntable vibrations settle
         start_pct = self.scale.read_weight(samples=5)
 
@@ -67,11 +70,15 @@ class Cashier:
         print(f"{GREEN}Dispensing {flavor} tea (starting at {start_pct:.1f}%, stopping at {cutoff_pct:.1f}%)...{RESET}")
         start_time = time.monotonic()
 
-        try:
+        with ExitStack() as cleanup:
+            for pump in pumps:
+                cleanup.callback(pump.set_speed, 0)
             while True:
-                pump.set_speed(100)
+                for pump in pumps:
+                    pump.set_speed(speed)
                 time.sleep(1.0)
-                pump.set_speed(0)
+                for pump in pumps:
+                    pump.set_speed(0)
                 current_pct = self.scale.read_weight(samples=10)
                 print(f"  Fill level: {current_pct:5.1f}% / {self.TARGET_FULL_PCT:.0f}%", end="\r")
 
@@ -81,9 +88,6 @@ class Cashier:
                 if (time.monotonic() - start_time) > self.MAX_DISPENSE_TIME:
                     print(f"\n{RED}[WARNING] {self.MAX_DISPENSE_TIME}s safety timeout reached! Reservoir may be low.{RESET}")
                     break
-        finally:
-            pump.set_speed(0)
-
         time.sleep(0.8)
         final_pct = self.scale.read_weight(samples=10)
         print(f"\n{GREEN}Finished pouring {flavor}: {final_pct:.1f}% full.{RESET}")
@@ -105,7 +109,10 @@ class Cashier:
         while True:
             transcribed_text = self.listen(duration_seconds=5)
             matchawords = ["matcha", "match", "macha", "mattea", "matca", "matche", "matchea"]
-            if "taro" in transcribed_text.lower():
+            if "wiggler" in transcribed_text.lower():
+                self.speak("You ordered wiggler tea.")
+                return "wiggler"
+            elif "taro" in transcribed_text.lower():
                 self.speak("You ordered taro tea.")
                 return "taro"
             elif any(word in transcribed_text.lower() for word in matchawords):

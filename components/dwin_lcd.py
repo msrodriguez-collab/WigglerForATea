@@ -408,6 +408,7 @@ class DwinLCD:
             "milk": ("MILK TEA", WHITE),
             "matcha": ("MATCHA", GREEN),
             "taro": ("TARO", PURPLE),
+            "wiggler": ("WIGGLER", YELLOW),
         }
         sizes = {
             "none": "NO BOBA",
