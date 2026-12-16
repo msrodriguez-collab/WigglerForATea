@@ -1,0 +1,37 @@
+{
+    "scale": {
+        "zero_offset": -565343.3,
+        "calibration_factor": 181.26900000000023,
+        "empty_cup_pct": 4.5517220364290045
+    },
+    "arm_corrections": {
+        "shoulder": {
+            "command_at_zero_deg": -20.0,
+            "command_degrees_per_joint_degree": 1.3333333333333333
+        },
+        "elbow": {
+            "command_at_zero_deg": 5.0,
+            "command_degrees_per_joint_degree": -1.6666666666666667
+        },
+        "gripper": {
+            "command_at_zero_deg": 20.0,
+            "command_degrees_per_joint_degree": 1.2222222222222223
+        }
+    },
+    "servos": {
+        "stirring_servo": {
+            "min_angle": 0,
+            "max_angle": 180,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "clamp_angle": true
+        },
+        "arm_joint": {
+            "min_angle": -90,
+            "max_angle": 90,
+            "min_pulse_us": 833.3333333333334,
+            "max_pulse_us": 2166.6666666666665,
+            "clamp_angle": false
+        }
+    }
+}

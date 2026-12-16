@@ -1,7 +1,16 @@
-import json
-from nau7802 import NAU7802
+import sys
+from pathlib import Path
 
-CALIBRATION_FILE = "scale_config.json"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from components.nau7802 import NAU7802
+from components.project_config import (
+    PROJECT_CONFIG_FILE,
+    load_project_config,
+    save_project_config,
+)
 
 scale = NAU7802()
 try:
@@ -15,13 +24,17 @@ try:
     cal_factor = scale.calibrate(100.0, samples=20)
     empty_cup_pct = (empty_cup_raw - zero_offset) / cal_factor
 
-    with open(CALIBRATION_FILE, "w") as f:
-        json.dump({
-            "zero_offset": zero_offset,
-            "calibration_factor": cal_factor,
-            "empty_cup_pct": empty_cup_pct
-        }, f, indent=4)
+    config = load_project_config()
+    config["scale"] = {
+        "zero_offset": zero_offset,
+        "calibration_factor": cal_factor,
+        "empty_cup_pct": empty_cup_pct,
+    }
+    save_project_config(config)
 
-    print(f"Saved! Empty cup = {empty_cup_pct:.1f}%, Full cup = {scale.read_weight(10):.1f}%")
+    print(
+        f"Saved {PROJECT_CONFIG_FILE}! Empty cup = {empty_cup_pct:.1f}%, "
+        f"Full cup = {scale.read_weight(10):.1f}%"
+    )
 finally:
     scale.cleanup()

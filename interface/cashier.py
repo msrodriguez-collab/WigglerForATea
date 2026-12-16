@@ -1,7 +1,9 @@
 import json
 import time
-from interface.recording_sound import I2SMicrophoneRecorder, SpeechToTextConverter
 import pyttsx3
+
+from interface.recording_sound import I2SMicrophoneRecorder, SpeechToTextConverter
+from components.project_config import PROJECT_CONFIG_FILE
 
 RED = "\033[31m"
 GREEN = "\033[32m"
@@ -11,10 +13,10 @@ RESET = "\033[0m"
 
 
 class Cashier:
-    CALIBRATION_FILE = "scale_config.json"
+    CALIBRATION_FILE = PROJECT_CONFIG_FILE
     TARGET_FULL_PCT = 100.0      # 100.0% = calibrated full cup weight
     IN_FLIGHT_OFFSET_PCT = 3.0   # Stop pump early for liquid mid-air / in tube
-    MAX_DISPENSE_TIME = 25.0     # Safety timeout (seconds) if reservoir runs dry
+    MAX_DISPENSE_TIME = 45.0     # Safety timeout (seconds) if reservoir runs dry
 
     def __init__(self, voice='english-us', scale=None, pumps=None, calibration_file=CALIBRATION_FILE):
         self.recorder = I2SMicrophoneRecorder(sample_rate=48000)
@@ -36,10 +38,9 @@ class Cashier:
     def _load_scale_calibration(self, calibration_file):
         """Loads pre-saved full-cup calibration from disk and re-zeros the empty platform."""
         with open(calibration_file, "r") as f:
-            config = json.load(f)
+            config = json.load(f)["scale"]
         self.scale._zero_offset = config["zero_offset"]
-        # Reverse the saved slope while preserving the tare offset.
-        self.scale._calibration_factor = -config["calibration_factor"]
+        self.scale._calibration_factor = config["calibration_factor"]
         self.scale.tare(samples=15)  # Zero empty platform on startup
         self.empty_cup_pct = config["empty_cup_pct"]
         print(f"{GREEN}Scale calibration loaded and empty platform zeroed.{RESET}")
@@ -65,11 +66,13 @@ class Cashier:
 
         print(f"{GREEN}Dispensing {flavor} tea (starting at {start_pct:.1f}%, stopping at {cutoff_pct:.1f}%)...{RESET}")
         start_time = time.monotonic()
-        pump.set_speed(100)
 
         try:
             while True:
-                current_pct = self.scale.read_weight(samples=3)
+                pump.set_speed(100)
+                time.sleep(1.0)
+                pump.set_speed(0)
+                current_pct = self.scale.read_weight(samples=10)
                 print(f"  Fill level: {current_pct:5.1f}% / {self.TARGET_FULL_PCT:.0f}%", end="\r")
 
                 if current_pct >= cutoff_pct:

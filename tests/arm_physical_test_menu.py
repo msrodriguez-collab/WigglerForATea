@@ -13,7 +13,10 @@ for search_path in (PROJECT_ROOT, TESTS_DIR):
     if str(search_path) not in sys.path:
         sys.path.insert(0, str(search_path))
 
-from arm_path_plans import make_base_inward_path, make_right_pocket_pickup_plan
+from components.arm_path_plans import (
+    make_base_inward_path,
+    make_right_pocket_pickup_plan,
+)
 from arm_physical_test import run_direction_test
 from components.cup_arm import forward_kinematics, solve_path
 

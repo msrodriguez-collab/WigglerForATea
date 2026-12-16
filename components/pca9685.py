@@ -3,6 +3,7 @@ import math
 import board
 import busio
 from adafruit_pca9685 import PCA9685 as AdafruitPCA9685
+from components.project_config import load_servo_config
 
 
 class PCA9685:
@@ -31,9 +32,14 @@ class PCA9685:
             raise ValueError("PCA9685 channel must be between 0 and 15")
         return self.device.channels[channel].duty_cycle
 
-    def add_servo(self, channel, **kwargs):
+    def add_servo(self, channel, config_name=None, **kwargs):
+        """Create a servo, optionally loading settings from a named JSON profile."""
         if self.frequency != 50:
             raise ValueError("Servos require a PCA9685 frequency of 50 Hz")
+        if config_name is not None:
+            servo_config = load_servo_config(config_name)
+            servo_config.update(kwargs)
+            kwargs = servo_config
         return PCA9685Servo(self, channel, **kwargs)
     
     def cleanup(self):

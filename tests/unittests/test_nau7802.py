@@ -38,11 +38,13 @@ class FakeBus:
 class FakeClock:
     def __init__(self):
         self.now = 0.0
+        self.sleep_intervals = []
 
     def monotonic(self):
         return self.now
 
     def sleep(self, seconds):
+        self.sleep_intervals.append(seconds)
         self.now += seconds
 
 
@@ -77,8 +79,10 @@ class NAU7802Tests(unittest.TestCase):
 
     def test_timeout_and_incomplete_read_are_errors(self):
         self.bus.data_ready = False
+        self.module.time.sleep_intervals.clear()
         with self.assertRaisesRegex(TimeoutError, "reading timed out"):
             self.sensor.read_raw(timeout=0.005)
+        self.assertEqual(self.module.time.sleep_intervals, [1.0])
         self.bus.data_ready = True
         self.bus.readings = [[0, 0]]
         with self.assertRaisesRegex(OSError, "incomplete"):

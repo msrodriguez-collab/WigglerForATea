@@ -23,6 +23,9 @@ import time
 import smbus2
 
 
+READY_POLL_INTERVAL_SECONDS = 0.001
+
+
 class NAU7802:
     """Single-channel load-cell ADC; weight units follow the calibration mass."""
 
@@ -61,7 +64,7 @@ class NAU7802:
         while self._read_register(register) & mask != expected:
             if time.monotonic() >= deadline:
                 raise TimeoutError(message)
-            time.sleep(0.001)
+            time.sleep(READY_POLL_INTERVAL_SECONDS)
 
     def _initialize(self):
         self._update_register(self._PU_CTRL, 0x01, 0x01)
@@ -92,8 +95,21 @@ class NAU7802:
         """Return one signed 24-bit ADC reading; timeout is in seconds."""
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be a positive finite number")
-        self._wait_for(self._PU_CTRL, 0x20, 0x20, timeout, "NAU7802 reading timed out")
-        data = self.bus.read_i2c_block_data(self.i2c_addr, self._ADC_OUT, 3)
+
+        #self._wait_for(self._PU_CTRL, 0x20, 0x20, timeout, "NAU7802 reading timed out")
+        
+        got_data = False
+        while not got_data:
+            try:
+                data = self.bus.read_i2c_block_data(self.i2c_addr, self._ADC_OUT, 3)
+                value = int.from_bytes(bytes(data), byteorder="big", signed=True)
+                if value < -700000 or value > -300000:
+                    print("X", end="", flush=True)
+                    continue
+                got_data = True
+            except:
+                print("*", end="", flush=True)
+        
         if len(data) != 3:
             raise OSError("NAU7802 returned an incomplete ADC reading")
         return int.from_bytes(bytes(data), byteorder="big", signed=True)
@@ -101,7 +117,11 @@ class NAU7802:
     def _average(self, samples):
         if not isinstance(samples, int) or isinstance(samples, bool) or samples < 1:
             raise ValueError("samples must be a positive integer")
-        return sum(self.read_raw() for _ in range(samples)) / samples
+        s = []
+        for _ in range(samples):
+            s.append(self.read_raw())
+        s.sort()
+        return s[samples//2]
 
     def tare(self, samples=10):
         """Set the zero offset from an empty scale."""

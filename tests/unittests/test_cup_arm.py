@@ -309,6 +309,37 @@ class CupArmKinematicsTests(unittest.TestCase):
             round(2166.6666666666665 * 0xFFFF / 20_000),
         )
 
+    def test_pca9685_add_servo_loads_named_config_and_allows_overrides(self):
+        fake_board_module = ModuleType("board")
+        fake_board_module.SCL = object()
+        fake_board_module.SDA = object()
+        fake_busio_module = ModuleType("busio")
+        fake_adafruit_module = ModuleType("adafruit_pca9685")
+        fake_adafruit_module.PCA9685 = type("PCA9685", (), {})
+
+        with patch.dict(
+            sys.modules,
+            {
+                "board": fake_board_module,
+                "busio": fake_busio_module,
+                "adafruit_pca9685": fake_adafruit_module,
+            },
+        ):
+            driver_module = importlib.import_module("components.pca9685")
+            board = driver_module.PCA9685.__new__(driver_module.PCA9685)
+            board.frequency = 50
+
+        servo = board.add_servo(
+            channel=0,
+            config_name="stirring_servo",
+            max_angle=120,
+        )
+
+        self.assertEqual(servo.max_angle, 120)
+        self.assertEqual(servo.min_angle, 0)
+        self.assertEqual(servo.min_pulse_us, 500)
+        self.assertEqual(servo.max_pulse_us, 2500)
+
 
 if __name__ == "__main__":
     unittest.main()

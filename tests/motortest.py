@@ -19,7 +19,7 @@ motor4 = motorboard.put_motor(9)
 try:
     while True:
         motor1.set_speed(50)
-        print(2)
+        print(1)
         time.sleep(3)
         motor1.set_speed(0)
         motor2.set_speed(50)

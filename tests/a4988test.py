@@ -8,7 +8,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from components.a4988_stepper import A4988_Double_Stepper
 from time import sleep
 
-TURNTABLE = 5
+TURNTABLE = 0
 AUGER     = 6
 DIR       = 13
 ENABLE    = 26
@@ -19,7 +19,7 @@ auger     = steppers.motor2()
 
 # Test turning the turntable and auger
 try:
-    turntable.turn(90, 112.5)
+    turntable.turn(-90, 112.5)
     sleep(1)
     auger.turn(90, 112.5)
 finally:

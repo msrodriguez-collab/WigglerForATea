@@ -1,16 +1,14 @@
-import json
 import time
 from components.nau7802 import NAU7802
+from components.project_config import PROJECT_CONFIG_FILE, load_project_config
 
-CALIBRATION_FILE = "scale_config.json"
 POLL_INTERVAL_S = 1.0  # Print every ~1 second
 
 
 def main():
     scale = NAU7802()
     try:
-        with open(CALIBRATION_FILE, "r") as f:
-            config = json.load(f)
+        config = load_project_config()["scale"]
 
         scale._zero_offset = config["zero_offset"]
         scale._calibration_factor = config["calibration_factor"]
@@ -34,7 +32,7 @@ def main():
             time.sleep(POLL_INTERVAL_S)
 
     except FileNotFoundError:
-        print(f"Error: '{CALIBRATION_FILE}' not found. Run calibrate_scale.py first.")
+        print(f"Error: '{PROJECT_CONFIG_FILE}' not found. Run calibrate_scale.py first.")
     except KeyboardInterrupt:
         print("\nTest stopped.")
     finally:

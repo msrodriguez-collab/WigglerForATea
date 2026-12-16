@@ -1,12 +1,20 @@
-from components.pca9685 import PCA9685
+import time
+import sys
+from pathlib import Path
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+from components.pca9685 import PCA9685
 from components.a4988_stepper import A4988_Double_Stepper
+from components.cup_arm import CupArm
 from components.hcsr04 import HCSR04
 from components.mcp9808 import mcp9808
 from components.nau7802 import NAU7802
+from components.right_pocket_pickup_driver import RightPocketPickupDriver
 from interface.cashier import Cashier
 from components.dwin_lcd import DwinLCD
-import time
+import RPi.GPIO as GPIO
 
 # -- Pi Pin Configuration --
 # Microphone Chip
@@ -77,7 +85,7 @@ import time
 
 
 #GPIO Pins
-TURNTABLE = 5
+TURNTABLE = 0
 AUGER     = 6
 DIR       = 13
 ENABLE    = 26
@@ -90,6 +98,10 @@ MILK_PUMP   = 6
 MATCHA_PUMP = 7
 TARO_PUMP   = 8
 STIRRING_MOTOR = 9
+
+#Ultrasonic Sensor
+ULT_TRIG = 23
+ULT_ECHO = 24
 
 #hexcodes for LEDs
 colors = {
@@ -108,6 +120,7 @@ boba_amount_converter = {
     "large" : 1080,
 }
 STEPPER_SPEED_DEGREES_PER_SECOND = 112.5
+
 
 #steppers
 steppers = A4988_Double_Stepper(DIR, TURNTABLE, AUGER, ENABLE)
@@ -131,29 +144,32 @@ pumps_by_flavor = {
 
 #servos
 servoboard = PCA9685(address=0x40)
-stirring_servo = servoboard.add_servo(channel=0)
-armpivot       = servoboard.add_servo(channel=1)
-armelbow       = servoboard.add_servo(channel=2)
-armclaw        = servoboard.add_servo(channel=3)
+stirring_servo = servoboard.add_servo(
+    channel=0, config_name="stirring_servo"
+)
+
+
+cup_arm = CupArm(servoboard)
+pickup_driver = RightPocketPickupDriver(cup_arm)
 
 #sensors
-ultrasonic_sensor = HCSR04()
+ultrasonic_sensor = HCSR04(TRIG=ULT_TRIG, ECHO=ULT_ECHO)
+
 tempsensor = mcp9808()
-scale = NAU7802()
+scale      = NAU7802()
 
 #lcd
 lcd = DwinLCD(port="/dev/ttyAMA0", timeout=1.0)
 lcd.connect()
 
-# Initialize Cashier (automatically loads scale_config.json and zeros empty platform)
+# Initialize Cashier (loads config.json scale settings and zeros the platform)
 cashier = Cashier(scale=scale, pumps=pumps_by_flavor)
 try:
 
     #@TODO: these should be adjusted based on where we need the servos to start
-    stirring_servo.set_angle(0)
-    armpivot.set_angle(0)
-    armelbow.set_angle(0)
-    armclaw.set_angle(0)
+    stirring_servo.set_angle(120)
+    cup_arm.set_joint_angles(0, 0)
+    cup_arm.set_gripper_angle(0)
     time.sleep(0.5)  # Give some time for the servos to reach their initial positions
 
 
@@ -177,7 +193,7 @@ try:
     indicator_led.set_color(colors["red"])
 
     #Turning turntable
-    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
     lcd.show_preparing(step = "Dispensing Boba...", progress=25)
     #turning auger based on boba amount
@@ -185,7 +201,7 @@ try:
     auger.turn(auger_turns, STEPPER_SPEED_DEGREES_PER_SECOND)
 
     #turning tunrtable 90 degrees to the next position
-    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
 
     lcd.show_preparing(step = "Pouring Tea...", progress=50)
     #dispensing drink via Cashier
@@ -195,20 +211,28 @@ try:
     indicator_led.set_color(colors["yellow"])
 
     #turning turntable 90 degrees to the next position
-    turntable.turn(90, STEPPER_SPEED_DEGREES_PER_SECOND)
+    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
     lcd.show_preparing(step = "Stirring...", progress=75)
     #lowering stirring arm 
-    stirring_servo.set_angle(90)  # Adjust this angle as needed to lower the arm
+    stirring_servo.set_angle(0)  # Adjust this angle as needed to lower the arm
     time.sleep(0.5)  # Give some time for the servo to reach the lowered position
     #stirring the drink
     stirring_motor.set_speed(50)
     time.sleep(5)  # Stir for 5 seconds
     stirring_motor.set_speed(0)  # Stop stirring
 
-    #after this, we need to implement code to move the arm as needed
-    #during this process, we should take a temperature reading and give a warning if needed
-    #I will leave the specifics up to Michael
+    stirring_servo.set_angle(120)  # Raise the stirring arm back up
+    time.sleep(0.5)  # Give some time for the servo to reach the
+
+    turntable.turn(-90, STEPPER_SPEED_DEGREES_PER_SECOND)
+
     lcd.show_preparing(step = "Moving to Pickup Area...", progress=100)
+    pickup_driver.run()
+    temp = tempsensor.read_temperature()
+    if temp > 30:
+        cashier.speak(f"Warning: The temperature is {temp:.1f}°C, which is above the safe limit. Please be cautious when picking up your drink.")
+    else: 
+        cashier.speak(f"The temperature is {temp:.1f}°C. Your drink is ready for pickup. Enjoy!")
 finally:
     # Ensure all DC motors/pumps are stopped on exit or error
     taro_pump.set_speed(0)
@@ -217,10 +241,10 @@ finally:
     stirring_motor.set_speed(0)
 
     # Reset all servos to their initial positions
-    stirring_servo.set_angle(0)
-    armpivot.set_angle(0)
-    armelbow.set_angle(0)
-    armclaw.set_angle(0)
+    stirring_servo.set_angle(120)
+    cup_arm.set_joint_angles(0, 0)
+    cup_arm.set_gripper_angle(0)
+    cup_arm.cleanup()
     #cleanup 
     scale.cleanup()
     ultrasonic_sensor.cleanup()

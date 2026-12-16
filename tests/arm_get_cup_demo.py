@@ -17,7 +17,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from components.cup_arm import ArmGeometry, forward_kinematics, solve_path
-from arm_path_plans import make_right_pocket_pickup_plan
+from components.arm_path_plans import make_right_pocket_pickup_plan
 
 
 ANIMATION_FPS = 18

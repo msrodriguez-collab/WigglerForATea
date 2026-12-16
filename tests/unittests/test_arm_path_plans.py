@@ -10,7 +10,11 @@ for search_path in (PROJECT_ROOT, TESTS_DIR):
     if str(search_path) not in sys.path:
         sys.path.insert(0, str(search_path))
 
-from arm_path_plans import make_base_inward_path, make_right_pocket_pickup_plan
+from components.arm_path_plans import (
+    interpolate_hand_segment,
+    make_base_inward_path,
+    make_right_pocket_pickup_plan,
+)
 from components.cup_arm import (
     ArmGeometry,
     forward_kinematics,
@@ -19,6 +23,32 @@ from components.cup_arm import (
 
 
 class ArmPathPlanTests(unittest.TestCase):
+    def test_startup_path_reaches_pickup_retract_endpoint(self):
+        geometry = ArmGeometry()
+        (
+            poses,
+            _,
+            _,
+            retract_points,
+            _,
+            _,
+            _,
+        ) = make_right_pocket_pickup_plan(geometry)
+        start = (0.0, geometry.upper_link_inches + geometry.forearm_inches)
+        staging_points = interpolate_hand_segment(
+            start, retract_points[-1], point_count=40
+        )
+        staging_plan = solve_path(
+            staging_points, geometry, preferred_elbow_branch=-1
+        )
+
+        self.assertEqual(staging_points[0], start)
+        self.assertEqual(staging_points[-1], retract_points[-1])
+        self.assertEqual(
+            (staging_plan[-1].shoulder_deg, staging_plan[-1].elbow_deg),
+            poses[0],
+        )
+
     def test_base_inward_path_moves_straight_toward_base_and_is_reachable(self):
         geometry = ArmGeometry()
         points = make_base_inward_path(geometry)

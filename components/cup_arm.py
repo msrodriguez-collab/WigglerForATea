@@ -21,6 +21,8 @@ import math
 import time
 from typing import Optional, Sequence, Tuple
 
+from components.project_config import load_project_config, load_servo_config
+
 
 Point = Tuple[float, float]
 JointLimits = Tuple[Tuple[float, float], Tuple[float, float]]
@@ -85,7 +87,6 @@ class ArmGeometry:
 
 
 DEFAULT_GEOMETRY = ArmGeometry()
-DEFAULT_SERVO_ANGLE_LIMIT_DEG = 90.0
 DEFAULT_JOINT_LIMITS: JointLimits = ((-110.0, 110.0), (-110.0, 110.0))
 DEFAULT_GRIPPER_ANGLE_LIMITS = (-90.0, 0.0)
 DEFAULT_CALIBRATION_PROFILE = ArmCalibrationProfile(
@@ -102,8 +103,35 @@ DEFAULT_CALIBRATION_PROFILE = ArmCalibrationProfile(
         command_degrees_per_joint_degree=11.0 / 9.0,
     ),
 )
-DEFAULT_MIN_PULSE_US = 833.3333333333334
-DEFAULT_MAX_PULSE_US = 2166.6666666666665
+
+
+def _load_arm_calibration() -> ArmCalibrationProfile:
+    corrections = load_project_config().get("arm_corrections")
+    if not isinstance(corrections, dict):
+        raise ValueError("Project config must contain an 'arm_corrections' object")
+
+    def load_joint_correction(joint: str) -> ServoAngleCalibration:
+        correction = corrections.get(joint)
+        if not isinstance(correction, dict):
+            raise ValueError(f"Arm correction for '{joint}' must be an object")
+        calibration = ServoAngleCalibration(
+            command_at_zero_deg=correction["command_at_zero_deg"],
+            command_degrees_per_joint_degree=correction[
+                "command_degrees_per_joint_degree"
+            ],
+        )
+        _require_finite(calibration.command_at_zero_deg, f"{joint} zero correction")
+        _require_finite(
+            calibration.command_degrees_per_joint_degree,
+            f"{joint} angle correction",
+        )
+        return calibration
+
+    return ArmCalibrationProfile(
+        shoulder=load_joint_correction("shoulder"),
+        elbow=load_joint_correction("elbow"),
+        gripper=load_joint_correction("gripper"),
+    )
 
 
 @dataclass(frozen=True)
@@ -343,10 +371,10 @@ class CupArm:
         gripper_channel: int = 3,
         geometry: ArmGeometry = DEFAULT_GEOMETRY,
         joint_limits: JointLimits = DEFAULT_JOINT_LIMITS,
-        calibration: ArmCalibrationProfile = DEFAULT_CALIBRATION_PROFILE,
-        servo_angle_limit_deg: float = DEFAULT_SERVO_ANGLE_LIMIT_DEG,
-        min_pulse_us: float = DEFAULT_MIN_PULSE_US,
-        max_pulse_us: float = DEFAULT_MAX_PULSE_US,
+        calibration: Optional[ArmCalibrationProfile] = None,
+        servo_angle_limit_deg: Optional[float] = None,
+        min_pulse_us: Optional[float] = None,
+        max_pulse_us: Optional[float] = None,
     ):
         if pca.frequency != 50:
             raise ValueError("CupArm servos require a PCA9685 frequency of 50 Hz")
@@ -355,13 +383,6 @@ class CupArm:
             raise ValueError("PCA9685 channel must be between 0 and 15")
         if len(set(channels)) != len(channels):
             raise ValueError("CupArm servos must use distinct PCA9685 channels")
-        _require_finite(servo_angle_limit_deg, "servo angle limit")
-        _require_finite(min_pulse_us, "minimum pulse width")
-        _require_finite(max_pulse_us, "maximum pulse width")
-        if servo_angle_limit_deg <= 0:
-            raise ValueError("servo_angle_limit_deg must be positive")
-        if min_pulse_us <= 0 or min_pulse_us >= max_pulse_us:
-            raise ValueError("Pulse widths must be positive and increasing")
         _validate_joint_limits(joint_limits)
 
         from components.pca9685 import PCA9685Servo
@@ -369,17 +390,36 @@ class CupArm:
         self.pca = pca
         self.geometry = geometry
         self.joint_limits = joint_limits
-        self.calibration = calibration
+        self.calibration = (
+            _load_arm_calibration()
+            if calibration is None
+            else calibration
+        )
         self.shoulder_channel = shoulder_channel
         self.elbow_channel = elbow_channel
         self.gripper_channel = gripper_channel
-        servo_options = {
-            "min_angle": -servo_angle_limit_deg,
-            "max_angle": servo_angle_limit_deg,
-            "min_pulse_us": min_pulse_us,
-            "max_pulse_us": max_pulse_us,
-            "clamp_angle": False,
-        }
+        servo_options = load_servo_config("arm_joint")
+        if servo_angle_limit_deg is not None:
+            _require_finite(servo_angle_limit_deg, "servo angle limit")
+            if servo_angle_limit_deg <= 0:
+                raise ValueError("servo_angle_limit_deg must be positive")
+            servo_options["min_angle"] = -servo_angle_limit_deg
+            servo_options["max_angle"] = servo_angle_limit_deg
+        if min_pulse_us is not None:
+            servo_options["min_pulse_us"] = min_pulse_us
+        if max_pulse_us is not None:
+            servo_options["max_pulse_us"] = max_pulse_us
+        _require_finite(servo_options["min_angle"], "minimum servo angle")
+        _require_finite(servo_options["max_angle"], "maximum servo angle")
+        _require_finite(servo_options["min_pulse_us"], "minimum pulse width")
+        _require_finite(servo_options["max_pulse_us"], "maximum pulse width")
+        if servo_options["min_angle"] >= servo_options["max_angle"]:
+            raise ValueError("Servo angle limits must be increasing")
+        if (
+            servo_options["min_pulse_us"] <= 0
+            or servo_options["min_pulse_us"] >= servo_options["max_pulse_us"]
+        ):
+            raise ValueError("Pulse widths must be positive and increasing")
         self.shoulder = PCA9685Servo(pca, shoulder_channel, **servo_options)
         self.elbow = PCA9685Servo(pca, elbow_channel, **servo_options)
         self.gripper = PCA9685Servo(pca, gripper_channel, **servo_options)
